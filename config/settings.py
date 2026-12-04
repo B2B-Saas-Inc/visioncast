@@ -308,6 +308,8 @@ if not PUBLIC_BASE_URL and not _RELAXED:
 # ({slug}, {occurrence_id}; https; placeholders after the host only). Unset or invalid falls
 # back to the JSON event API URL; system check webinars.E101. See webinars/calendar_links.py.
 PUBLIC_EVENT_URL_TEMPLATE = env_str("PUBLIC_EVENT_URL_TEMPLATE")
+# Where your events are listed, for the RSS feeds' channel link (webinars/feeds.py). Optional.
+PUBLIC_EVENTS_URL = env_str("PUBLIC_EVENTS_URL")
 WEBINAR_ALLOWED_ORIGINS = env_list("WEBINAR_ALLOWED_ORIGINS")
 # Direct mode: point registration calendar.icsUrl at /webinar-api/calendar.ics (same origin).
 # Set false only for an edge that routes /api/v1/occurrences/ and relies on the old link.

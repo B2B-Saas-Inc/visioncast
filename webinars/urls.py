@@ -3,7 +3,7 @@ from django.urls import include, path
 from django.views.decorators.http import require_safe
 from django.views.generic import RedirectView
 
-from webinars import brand, covers, developers, mcp, waiting_room_views
+from webinars import brand, covers, developers, feeds, mcp, waiting_room_views
 from webinars.api import management, urls_hosting, urls_tickets, views
 
 urlpatterns = urls_tickets.urlpatterns + urls_hosting.urlpatterns + [
@@ -76,5 +76,8 @@ urlpatterns = urls_tickets.urlpatterns + urls_hosting.urlpatterns + [
     # Public ICS for direct mode (no cookie, key or origin check; docs/continuation-api.md)
     path("webinar-api/calendar.ics", views.direct_calendar, name="direct-calendar"),
     # Health
+    path("feeds/upcoming.xml", feeds.feed, {"kind": "upcoming"}, name="feed-upcoming"),
+    path("feeds/past.xml", feeds.feed, {"kind": "past"}, name="feed-past"),
+    path("feeds/events.xml", feeds.feed, {"kind": "events"}, name="feed-events"),
     path("healthz", views.healthz, name="healthz"),
 ]

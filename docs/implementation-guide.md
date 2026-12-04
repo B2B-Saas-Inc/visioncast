@@ -80,7 +80,8 @@ Environment keys used by this guide (all in `.env.example` or `config/settings.p
 | `CSRF_TRUSTED_ORIGINS` (or `DJANGO_CSRF_TRUSTED_ORIGINS`) | Exact origins for Django-CSRF forms (admin, studio, waiting room). |
 | `DJANGO_TRUST_X_FORWARDED_PROTO=1` | Only behind TLS that **overwrites** `X-Forwarded-Proto`. Without it, an HTTPS proxy causes a redirect loop. |
 | `PUBLIC_BASE_URL` | Absolute base for `calendarUrl`, ICS `URL`, `managedRoomUrl`. |
-| `PUBLIC_EVENT_URL_TEMPLATE` | Optional. Your event page for calendar entries, e.g. `https://www.example.com/webinars/{slug}` (`{slug}`, `{occurrence_id}`; https; placeholders after the host). Empty or invalid uses the JSON event API URL; `manage.py check` reports an invalid value as `webinars.E101` (§6.2). |
+| `PUBLIC_EVENT_URL_TEMPLATE` | Optional. Your event page for calendar entries and RSS feed items, e.g. `https://www.example.com/webinars/{slug}` (`{slug}`, `{occurrence_id}`; https; placeholders after the host). Empty or invalid uses the JSON event API URL; `manage.py check` reports an invalid value as `webinars.E101` (§6.2). |
+| `PUBLIC_EVENTS_URL` | Optional. The page listing your events, used as the RSS feeds' channel link. Empty uses the event page template up to `/{slug}`. |
 | `WEBINAR_ALLOWED_ORIGINS` | Exact origins allowed on `/webinar-api/*` (direct mode). |
 | `WEBINAR_DIRECT_ICS_REWRITE` (`true`) | Direct mode: registration `calendar.icsUrl` points at `/webinar-api/calendar.ics`. Set `false` only if your edge cannot forward that path (§5.1, §6.2). |
 | `THANK_YOU_REDIRECT_HOSTS` | Hosts allowed as event `thankYouUrl` (https). |

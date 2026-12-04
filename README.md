@@ -79,6 +79,7 @@ flowchart LR
 * **A form builder.** Pick standard fields, add custom ones, reorder, and version forms so past registrations stay consistent. [docs/field-mapping.md](docs/field-mapping.md)
 * **Sessions that behave.** Recurring series, real time zones (daylight-saving edge cases included), reschedules and cancellations that update calendar invites instead of duplicating them, and reminders that skip when late.
 * **A hosted waiting room.** A stable room link per session reveals the join URL only when the doors open and records check-ins as attendance. [docs/waiting-room.md](docs/waiting-room.md)
+* **RSS feeds of your events.** Upcoming sessions, past ones with their recordings, or both, at `/feeds/upcoming.xml`, `/feeds/past.xml` and `/feeds/events.xml`, each narrowed by topic or host if you like. Every item links to the event's page on your site. [docs/api-reference.md](docs/api-reference.md#rss-feeds-get-feedsupcomingxml-feedspastxml-feedseventsxml)
 * **Seats and paid tickets** (preview). Hard seat limits with holds, Stripe Checkout, and a verified mailbox before any paid seat. Refunds stay in Stripe. [docs/tickets.md](docs/tickets.md)
 * **Reports and roles.** Registration and attendance per session, delivery health, and Administrator / Editor / Analyst roles with personal data masked for Analysts.
 
@@ -146,12 +147,12 @@ Add sample events with `docker compose run --rm web manage seed_public_demo`. Th
 
 ### Use the published image
 
-Every `v<VERSION>` tag builds linux/amd64 and linux/arm64 images with an SBOM and provenance: the studio, and the live service, captions and slides images. The current release is **`0.4.21-pre`**; its digests are on the tag's release run in GitHub Actions. The packages are private for now, so pulling needs a GitHub token with `read:packages`.
+Every `v<VERSION>` tag builds linux/amd64 and linux/arm64 images with an SBOM and provenance: the studio, and the live service, captions and slides images. The current release is **`0.4.22-pre`**; its digests are on the tag's release run in GitHub Actions. The packages are private for now, so pulling needs a GitHub token with `read:packages`.
 
 ```sh
-docker pull ghcr.io/b2b-saas-inc/visioncast:0.4.21-pre
-# in .env:  WEBINAR_IMAGE=ghcr.io/b2b-saas-inc/visioncast:0.4.21-pre  and  WEBINAR_PULL_POLICY=never
-deploy/upgrade.sh --image ghcr.io/b2b-saas-inc/visioncast:0.4.21-pre   # first run: docker compose run --rm migrate && docker compose up -d
+docker pull ghcr.io/b2b-saas-inc/visioncast:0.4.22-pre
+# in .env:  WEBINAR_IMAGE=ghcr.io/b2b-saas-inc/visioncast:0.4.22-pre  and  WEBINAR_PULL_POLICY=never
+deploy/upgrade.sh --image ghcr.io/b2b-saas-inc/visioncast:0.4.22-pre   # first run: docker compose run --rm migrate && docker compose up -d
 ```
 
 ## Deploy to production
@@ -160,8 +161,8 @@ On any provider, the simplest route is [`deploy/quickstart/install.sh`](deploy/q
 
 ```sh
 deploy/production/provision.sh --apply                      # creates the droplet (dry run without --apply)
-deploy/production/package-release.sh v0.4.21-pre             # source tarball from a tag
-deploy/production/update.sh --host <ip> --tarball dist/visioncast-0.4.21-pre.tar --upload-only
+deploy/production/package-release.sh v0.4.22-pre             # source tarball from a tag
+deploy/production/update.sh --host <ip> --tarball dist/visioncast-0.4.22-pre.tar --upload-only
 # on the droplet: bootstrap.sh (see deploy/production/README.md)
 deploy/production/verify.sh --domain events.example.com --expect-access
 ```
@@ -246,7 +247,7 @@ No scope implies another. VisionCast stores keys hashed and shows each one once.
 
 ## Status
 
-VisionCast is a pre-release. Here is exactly where it stands on **0.4.21-pre** (2026-11-19). [docs/validation.md](docs/validation.md) records every run with its date; [docs/remaining-gaps.md](docs/remaining-gaps.md) and [docs/release-checklist.md](docs/release-checklist.md) list what's left.
+VisionCast is a pre-release. Here is exactly where it stands on **0.4.22-pre** (2026-11-19). [docs/validation.md](docs/validation.md) records every run with its date; [docs/remaining-gaps.md](docs/remaining-gaps.md) and [docs/release-checklist.md](docs/release-checklist.md) list what's left.
 
 **Proven**
 

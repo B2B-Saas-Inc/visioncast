@@ -2,6 +2,11 @@
 
 Test evidence, newest first. Implemented with Claude Code orchestrators and bounded subagents, independent review and corrective work. Public demonstration deployed; not production certification. No live payment/provider sends or registry publication.
 
+## Studio: RSS feeds of upcoming and past events — 2026-12-04
+
+- `GET /feeds/upcoming.xml`, `/feeds/past.xml` and `/feeds/events.xml` (`webinars/feeds.py`): RSS 2.0, one item per session of a public event, linking to its page from `PUBLIC_EVENT_URL_TEMPLATE`, with the RSS event module's start and end, topics, hosts, the card image and, for a past session, its published recording. `?topic=` and `?host=` narrow a feed. Built at most once a minute, `public, max-age=300`, and an ETag that ignores the build time answers `If-None-Match` with `304`. New optional `PUBLIC_EVENTS_URL` for the channel link. In the generated OpenAPI spec.
+- `tests/test_feeds.py`, 8 tests: upcoming soonest first, with a session on now; past newest first, with the recording and its publication date; drafts, unlisted and cancelled never listed, and no join or waiting-room links; an item's link, guid, start time, category, creator and thumbnail; topic and host filters, a refused bad slug and an unknown feed; caching and `304` across a rebuild; the channel link's fallbacks; an empty feed. Full suite 2,586 passed, 1 skipped (local PostgreSQL 16 loop); Ruff clean.
+
 ## Live server: backups that keep each file once, without stage videos — 2026-11-19
 
 - `deploy/live/backup.sh` used to write one full archive of the data volume every night, kept 14 days, so a file that stayed on the server was stored once per night (an 8 GB stage video would have taken about 120 GB). Now each run saves the database and a list of the files, and each file is stored once, encrypted, named by its contents' hash; unchanged files aren't read again (a cache of path, size and time). Left out: stage videos (`studio_docs` files of kind `media`), uploads in progress (`*.part`), and speakers' recordings with a `bucketKey`. A file that changes while it's being read is left for the next run. Runs older than `LIVE_BACKUP_KEEP_DAYS` go (never the newest), then any file no kept run lists. New `deploy/live/restore.sh` checks every listed file is present before writing anything, then restores the database and files.

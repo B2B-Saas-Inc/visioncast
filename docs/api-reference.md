@@ -103,6 +103,33 @@ conventions (not verified against the live services), and do not follow reschedu
 `Event` (shape above) for `public` or `unlisted` events; `404` for drafts. **Never** includes
 `join_url` or `waiting_room_url`. A recording URL appears only after publication.
 
+### RSS feeds: `GET /feeds/upcoming.xml`, `/feeds/past.xml`, `/feeds/events.xml`
+
+RSS 2.0, no key, for feed readers, aggregators and sites that list your events. One item per
+session of a **public** event; unlisted and draft events and cancelled sessions never appear.
+
+| Feed | What's in it |
+|---|---|
+| `/feeds/upcoming.xml` | Sessions that haven't ended, soonest first (one that's on now stays until it ends), up to 100 |
+| `/feeds/past.xml` | Sessions that have ended, newest first, up to 50, each with its recording once published |
+| `/feeds/events.xml` | Both, upcoming first |
+
+`?topic=<slug>` and `?host=<slug>` narrow any feed to one topic or host. Each item has:
+
+* `title`: the event's public title; `link`: its page from `PUBLIC_EVENT_URL_TEMPLATE` (else the
+  JSON event API URL); `guid`: `urn:uuid:<session id>`, not a permalink.
+* `description` (HTML): the summary, the date and time in the session's own time zone with its
+  length, the hosts, and for a past session with a published recording, a link to it.
+* `pubDate`: when the session was announced; for a past one, when its recording was published,
+  else when it ended.
+* `ev:startdate` and `ev:enddate` (UTC, from the RSS event module), `category` per topic,
+  `dc:creator` per host, and the card image (else the cover) as `media:thumbnail`.
+
+The channel's link is `PUBLIC_EVENTS_URL`, else the event page template up to `/{slug}`, else the
+events API. Responses are `public, max-age=300`, built at most once a minute, with an `ETag` that
+answers `If-None-Match` with `304` (it ignores the build time, so an unchanged feed stays
+unchanged). Join and waiting-room links are never included.
+
 ### `GET /api/v1/occurrences/<uuid>/calendar.ics`
 
 `text/calendar`. The `UID` is stable for the life of the occurrence; `SEQUENCE`
