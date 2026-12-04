@@ -342,6 +342,16 @@ def build_spec():
                                              responses={"200": _json({"$ref": "#/components/schemas/PublicEvent"}), **_errors(404)})},
         "/api/v1/occurrences/{id}/calendar.ics": {"get": _op("ICS calendar file", "Public", security=[], params=[_path_param("id", "uuid")],
             responses={"200": {"description": "text/calendar", "content": {"text/calendar": {"schema": {"type": "string"}}}}, **_errors(404)})},
+        **{f"/feeds/{kind}.xml": {"get": _op(summary, "Public", security=[], params=[
+            _q("topic", {"type": "string"}, "Only this topic, by slug"), _q("host", {"type": "string"}, "Only this host, by slug")],
+            description="RSS 2.0, one item per session of a public event, linking to its page from PUBLIC_EVENT_URL_TEMPLATE, with "
+                        "ev:startdate/ev:enddate (RSS event module), categories, hosts as dc:creator and the card image as "
+                        "media:thumbnail. Never unlisted, draft or cancelled. Cacheable for 5 minutes; answers If-None-Match with 304.",
+            responses={"200": {"description": "application/rss+xml", "content": {"application/rss+xml": {"schema": {"type": "string"}}}},
+                       "304": {"description": "Not modified"}, "400": {"description": "Unknown topic or host"}})}
+           for kind, summary in (("upcoming", "RSS feed of upcoming sessions, soonest first"),
+                                 ("past", "RSS feed of past sessions, newest first, with recordings"),
+                                 ("events", "RSS feed of upcoming and past sessions"))},
         "/api/v1/forms/{version}": {"get": _op("Canonical registration form schema", "Public", security=[], params=[_path_param("version")],
             description="Field keys (canonical camelCase or custom.<key>), labels, types, options and SMS disclosure. No personal data.",
             responses={"200": _json({"$ref": "#/components/schemas/FormSchema"}), **_errors(404)})},
