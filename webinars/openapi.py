@@ -89,6 +89,8 @@ HOSTING_TAG = "Management (hosting)"
 _OBJ = {"type": "object"}
 _S = {"type": "string"}
 _UUID_S = {"type": "string", "format": "uuid"}
+_HOST_ROLE = {"type": "string", "enum": ["host", "guest"],
+              "description": "host: one of the event's own hosts, who runs the session. guest: an invited speaker."}
 
 
 SPONSOR_NOTE = ("Sponsors (docs/sponsors.md). Writes need content_write; config_read may read, without the sponsor's "
@@ -669,9 +671,12 @@ def build_spec():
                            "PUBLIC_EVENT_URL_TEMPLATE (else the JSON event API URL).",
             "properties": {"ics": {"type": "string", "format": "uri"}, "google": {"type": ["string", "null"], "format": "uri"},
                            "outlook": {"type": ["string", "null"], "format": "uri"}, "office365": {"type": ["string", "null"], "format": "uri"}}},
+        "PublicHost": {"type": "object", "required": ["name", "slug", "role", "title", "imageUrl"],
+            "description": "A speaker on the event, labelled as a host or a guest.",
+            "properties": {"name": s, "slug": s, "role": _HOST_ROLE, "title": s, "imageUrl": {"type": ["string", "null"]}}},
         "PublicEvent": {"type": "object", "properties": {"slug": s, "title": s, "summary": s, "heroImageUrl": {"type": ["string", "null"]}, "cardImageUrl": {"type": ["string", "null"], "description": "Listing image (an events index card), or null."},
             "aida": {"type": "object", "properties": {"attention": s, "interest": s, "decision": s, "action": s}},
-            "learningOutcomes": {"type": "array", "items": s}, "hosts": {"type": "array", "items": {"type": "object"}},
+            "learningOutcomes": {"type": "array", "items": s}, "hosts": {"type": "array", "items": _ref("PublicHost")},
             "topics": {"type": "array", "items": {"type": "object"}}, "formVersion": s,
             "cta": {"type": "object", "required": ["register", "confirm"], "description": "Registration button labels, defaults resolved.",
                     "properties": {"register": s, "confirm": s}},
@@ -779,11 +784,11 @@ def build_spec():
         "AttendanceInput": management.attendance_input_schema(),
         "WaitingRoomUpdate": management.waiting_room_input_schema(),
         "HostInput": management.input_schema(management.HOST_FIELDS, management.Host, required=("name", "slug"),
-                                             extra={"imageUrl": {"description": "Public https URL."}}),
-        "HostUpdate": management.input_schema(management.HOST_FIELDS, management.Host),
+                                             extra={**management.HOST_INPUT_EXTRA, "imageUrl": {"description": "Public https URL."}}),
+        "HostUpdate": management.input_schema(management.HOST_FIELDS, management.Host, extra=management.HOST_INPUT_EXTRA),
         "Host": {"type": "object", "additionalProperties": False, "required": list(management.HOST_FIELDS),
-                 "properties": {k: s for k in management.HOST_FIELDS},
-                 "example": {"slug": "ada", "name": "Ada Lovelace", "title": "Analyst", "bio": "", "imageUrl": ""}},
+                 "properties": {**{k: s for k in management.HOST_FIELDS}, "role": _HOST_ROLE},
+                 "example": {"slug": "ada", "name": "Ada Lovelace", "role": "host", "title": "Analyst", "bio": "", "imageUrl": ""}},
         "TopicInput": management.input_schema(management.TOPIC_FIELDS, management.Topic, required=("name", "slug")),
         "TopicUpdate": management.input_schema(management.TOPIC_FIELDS, management.Topic),
         "Topic": {"type": "object", "additionalProperties": False, "required": ["slug", "name"], "properties": {"slug": s, "name": s},

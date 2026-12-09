@@ -236,7 +236,9 @@ export default async function EventPage({ params }: { params: Params }) {
                         </span>
                         <div>
                           <strong>{h.name}</strong>
-                          {h.title && <span>{h.title}</span>}
+                          {(h.role === 'guest' || h.title) && (
+                            <span>{[h.role === 'guest' ? 'Guest' : '', h.title].filter(Boolean).join(' · ')}</span>
+                          )}
                         </div>
                       </li>
                     ))}

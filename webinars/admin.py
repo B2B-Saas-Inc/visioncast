@@ -103,6 +103,15 @@ class HostForm(forms.ModelForm):
         model = Host
         fields = "__all__"
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Callers that predate host/guest labels (the demo seed, older scripts) send no role:
+        # keep the speaker's current one, or make a new speaker a host.
+        self.fields["role"].required = False
+
+    def clean_role(self):
+        return self.cleaned_data.get("role") or self.instance.role or Host.Role.HOST
+
     def clean_image_url(self):
         value = self.cleaned_data.get("image_url", "")
         _validate_https(value, "image_url")
@@ -112,7 +121,8 @@ class HostForm(forms.ModelForm):
 @admin.register(Host)
 class HostAdmin(admin.ModelAdmin):
     form = HostForm
-    list_display = ("name", "slug", "title")
+    list_display = ("name", "slug", "role", "title")
+    list_filter = ("role",)
     search_fields = ("name", "slug", "title")
     prepopulated_fields = {"slug": ("name",)}
 

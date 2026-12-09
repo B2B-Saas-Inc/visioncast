@@ -88,11 +88,11 @@
       <div class="panel-head"><h2 id="people-title">Hosts, topics and form</h2></div>
       <div class="panel-body">
         <fieldset class="fieldset" id="id_hosts">
-          <legend>Hosts</legend>
+          <legend>Hosts and guests</legend>
           {% if hosts %}
             <div class="choice-grid">
               {% for h in hosts %}
-                <label class="choice-card"><input type="checkbox" name="hosts" value="{{ h.pk }}"{% if h.checked %} checked{% endif %}{% if readonly %} disabled{% endif %}><span><strong>{{ h.name }}</strong>{% if h.title %}<br><span class="small muted">{{ h.title }}</span>{% endif %}</span></label>
+                <label class="choice-card"><input type="checkbox" name="hosts" value="{{ h.pk }}"{% if h.checked %} checked{% endif %}{% if readonly %} disabled{% endif %}><span><strong>{{ h.name }}</strong> <span class="badge badge-plain{% if h.role == 'guest' %} badge-accent{% endif %}">{{ h.role_label }}</span>{% if h.title %}<br><span class="small muted">{{ h.title }}</span>{% endif %}</span></label>
               {% endfor %}
             </div>
           {% else %}<p class="help">No hosts yet. {% if perms.webinars.view_host %}<a href="{% url 'studio:hosts' %}">Add one</a>.{% endif %}</p>{% endif %}

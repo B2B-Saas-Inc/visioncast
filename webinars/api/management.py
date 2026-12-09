@@ -160,9 +160,15 @@ EVENT_REQUIRED_ON_CREATE = ("internalName", "slug", "publicTitle", "formVersion"
 HOST_FIELDS = {
     "name": ("name", "str"),
     "slug": ("slug", "str"),
+    "role": ("role", "str"),
     "title": ("title", "str"),
     "bio": ("bio", "str"),
     "imageUrl": ("image_url", "str"),
+}
+# Schema keywords for host inputs on top of ``input_schema`` (OpenAPI and MCP share them).
+HOST_INPUT_EXTRA = {
+    "role": {"enum": list(Host.Role.values), "default": Host.Role.HOST,
+             "description": "host: runs the session. guest: an invited speaker."},
 }
 TOPIC_FIELDS = {"name": ("name", "str"), "slug": ("slug", "str")}
 
@@ -456,7 +462,8 @@ def serialize_event(event):
 
 
 def serialize_host(host):
-    return {"slug": host.slug, "name": host.name, "title": host.title, "bio": host.bio, "imageUrl": host.image_url}
+    return {"slug": host.slug, "name": host.name, "role": host.role, "title": host.title, "bio": host.bio,
+            "imageUrl": host.image_url}
 
 
 def serialize_topic(topic):
@@ -710,7 +717,7 @@ def event_detail(request, key, body, pk):
 # Hosts / topics / form versions
 # ---------------------------------------------------------------------------
 
-HostForm = forms.modelform_factory(Host, fields=("name", "slug", "title", "bio", "image_url"))
+HostForm = forms.modelform_factory(Host, fields=("name", "slug", "role", "title", "bio", "image_url"))
 TopicForm = forms.modelform_factory(Topic, fields=("name", "slug"))
 
 
@@ -744,6 +751,7 @@ def _check_host(data):
 @_endpoint(CONTENT, ("POST",))
 def hosts(request, key, body):
     values = _parse(body, HOST_FIELDS, required=("name", "slug"))
+    values.setdefault("role", Host.Role.HOST)
     return 201, serialize_host(_save_simple(HostForm, HOST_FIELDS, values, key, "host.saved", extra_check=_check_host))
 
 

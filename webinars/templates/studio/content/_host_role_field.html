@@ -1,0 +1,8 @@
+{% comment %}Host or guest select for a speaker. Params: form (HostForm with prefix "host"), readonly.{% endcomment %}<div class="field">
+  <label class="label" for="id_host-role">Speaker type</label>
+  <p class="help" id="id_host-role-help">Hosts run the session. Guests are invited speakers. The API returns this as <code>role</code>.</p>
+  <select class="select" id="id_host-role" name="host-role" aria-describedby="id_host-role-help{% if form.role.errors %} id_host-role-error{% endif %}"{% if readonly %} disabled{% endif %}{% if form.role.errors %} aria-invalid="true"{% endif %}>
+    {% for value, label in form.fields.role.choices %}{% if value %}<option value="{{ value }}"{% if form.role.value|stringformat:"s" == value %} selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}
+  </select>
+  {% if form.role.errors %}<p class="field-error" id="id_host-role-error">{{ form.role.errors|join:" " }}</p>{% endif %}
+</div>
