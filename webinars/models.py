@@ -1462,3 +1462,23 @@ class StudioPreference(models.Model):
 
     def __str__(self):
         return f"Preferences of {self.user_id}"
+
+
+class LumaEventLink(models.Model):
+    """One remote event per occurrence; a crashed run must be reconciled before retry."""
+    occurrence = models.OneToOneField(Occurrence, on_delete=models.PROTECT, primary_key=True)
+    calendar_id = models.CharField(max_length=128)
+    event_id = models.CharField(max_length=128, unique=True, null=True)
+    details_hash = models.CharField(max_length=64, blank=True)
+    busy = models.BooleanField(default=False)
+    cancelled = models.BooleanField(default=False)
+
+
+class LumaGuestLink(models.Model):
+    """Keep provider identity separate from personal data: don't re-import erased profiles."""
+    registration = models.OneToOneField(Registration, on_delete=models.CASCADE)
+    event_link = models.ForeignKey(LumaEventLink, on_delete=models.CASCADE)
+    guest_id = models.CharField(max_length=128, null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["event_link", "guest_id"], name="uniq_luma_guest")]

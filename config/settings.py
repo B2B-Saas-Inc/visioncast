@@ -310,6 +310,11 @@ if not PUBLIC_BASE_URL and not _RELAXED:
 PUBLIC_EVENT_URL_TEMPLATE = env_str("PUBLIC_EVENT_URL_TEMPLATE")
 # Where your events are listed, for the RSS feeds' channel link (webinars/feeds.py). Optional.
 PUBLIC_EVENTS_URL = env_str("PUBLIC_EVENTS_URL")
+
+# Calendar-specific and opt-in per occurrence. A key alone never starts a sync.
+LUMA_API_KEY = env_str("LUMA_API_KEY")
+LUMA_CALENDAR_ID = env_str("LUMA_CALENDAR_ID")
+LUMA_OCCURRENCE_IDS = env_list("LUMA_OCCURRENCE_IDS")
 WEBINAR_ALLOWED_ORIGINS = env_list("WEBINAR_ALLOWED_ORIGINS")
 # Direct mode: point registration calendar.icsUrl at /webinar-api/calendar.ics (same origin).
 # Set false only for an edge that routes /api/v1/occurrences/ and relies on the old link.
