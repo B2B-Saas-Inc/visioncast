@@ -377,6 +377,11 @@ def click_url(es, placement=None):
     return f"{url}?p={placement}" if placement else url
 
 
+def impression_url(es):
+    """Beacon a page loads (as an image) where it shows the sponsor; add ``?p=<placement>``."""
+    return f"{_base_url()}/s/{es.click_token}/view"
+
+
 def _logo(image, url, alt):
     if image is not None:
         return {"url": image.public_url, "width": image.width, "height": image.height, "alt": alt}
@@ -397,6 +402,7 @@ def serialize_public(es):
         "logoDark": _logo(sponsor.logo_dark_image, sponsor.logo_dark_image_url, sponsor.alt_text),
         "websiteUrl": sponsor.website_url or None,
         "clickUrl": click_url(es),
+        "impressionUrl": impression_url(es),
         "ctaLabel": es.cta_label or None,
         "placements": es.effective_placements,
     }
@@ -417,6 +423,7 @@ def for_placement(event, placement):
             continue
         sponsor = es.sponsor
         out.append({
+            "id": es.pk,
             "name": sponsor.name,
             "logo": sponsor.logo_src or "",
             "logo_dark": sponsor.logo_dark_src or "",
@@ -493,4 +500,39 @@ def click_redirect(request, token):
     response = HttpResponseRedirect(with_utm(es.target_url, campaign=es.event.slug, placement=placement or "link"))
     response["Cache-Control"] = "no-store"
     response["X-Robots-Tag"] = "noindex"
+    return response
+
+
+# 1x1 transparent GIF for the impression beacon.
+_PIXEL = (
+    b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00"
+    b",\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+)
+
+
+def impression_beacon(request, token):
+    """``/s/<token>/view?p=<placement>``: count that a page showed the sponsor, answer a 1x1 GIF.
+
+    Counts GETs for the event page and the live room only (the waiting room counts its own
+    renders), at most a few per visitor and link every 10 minutes. Unknown links still get the
+    pixel, so the beacon can't be used to discover sponsors on draft events."""
+    from webinars import sponsor_analytics
+
+    if request.method not in ("GET", "HEAD"):
+        response = HttpResponse(status=405)
+        response["Allow"] = "GET, HEAD"
+        return response
+    placement = request.GET.get("p", "")
+    if request.method == "GET" and _TOKEN_RE.match(token or "") and placement in ("event_page", "live_room"):
+        es_id = (
+            EventSponsor.objects.filter(click_token=token, event__visibility__in=LISTED_VISIBILITIES)
+            .values_list("pk", flat=True)
+            .first()
+        )
+        if es_id is not None and ratelimit.hit(request, "sponsor_view", key_suffix=f"{token}|{placement}"):
+            sponsor_analytics.count_impressions([es_id], placement)
+    response = HttpResponse(_PIXEL, content_type="image/gif")
+    response["Cache-Control"] = "no-store"
+    response["X-Robots-Tag"] = "noindex"
+    response["Cross-Origin-Resource-Policy"] = "cross-origin"
     return response

@@ -34,6 +34,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from webinars import sponsor_analytics
 from webinars.models import (
     AttributionTouch,
     ConsentRecord,
@@ -58,6 +59,9 @@ EVENT_TYPES = (
     "follow_up.requested",
     # What someone did in a self-hosted live room (webinars/hosting/engagement.py).
     "engagement.recorded",
+    # A registrant agreed to share their details with the event's lead-sharing sponsors
+    # (webinars/sponsor_analytics.py); ``registration.sponsorLeadSharing`` names them.
+    "sponsor_lead.shared",
 )
 
 ALWAYS_GROUPS = ("event", "delivery_metadata")
@@ -242,6 +246,8 @@ def _registration_group(registration):
         "identityVerified": bool(registration.identity_verified),
         "createdAt": _iso_utc(registration.created_at),
         "updatedAt": _iso_utc(registration.updated_at),
+        # Which sponsors this registrant agreed to share their details with (null: never asked).
+        "sponsorLeadSharing": sponsor_analytics.consent_summary(registration),
     }
 
 

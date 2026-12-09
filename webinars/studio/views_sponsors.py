@@ -7,10 +7,12 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 
-from webinars import covers, payments, sponsor_billing, sponsors
+from webinars import covers, payments, sponsor_analytics, sponsor_billing, sponsors
+from webinars.audit import audit
 from webinars.models import SPONSOR_PLACEMENTS, Event, EventSponsor, Sponsor, SponsorInvoice, SponsorTier
 from webinars.studio.access import can, forbidden, is_hosting_admin, render, studio_view
 
@@ -321,20 +323,94 @@ def event_sponsor_edit(request, pk):
         else:
             messages.success(request, "Sponsor placement saved.")
             return redirect("studio:event-sponsor-edit", pk=es.pk)
-    counts = sponsors.click_counts(es.event)
-    by_placement = dict(
-        es.clicks.values_list("placement").annotate(n=Count("id")).values_list("placement", "n")
-    )
+    return _event_sponsor_page(request, es, values, errors, status)
+
+
+def _event_sponsor_page(request, es, values=None, errors=None, status=200, new_report_url=None):
+    if values is None:
+        values = {
+            "sponsor": es.sponsor_id, "tier": es.tier_id, "position": es.position, "placements": list(es.placements or []),
+            "link_url": es.link_url, "cta_label": es.cta_label, "lead_sharing": es.lead_sharing,
+            "price": _major(es.price_minor, es.currency), "currency": es.currency,
+        }
     return render(request, "studio/sponsors/event_sponsor_edit.html", {
-        **_common(request), "es": es, "values": values, "errors": errors,
+        **_common(request), "es": es, "values": values, "errors": errors or {},
         "tier_choices": list(SponsorTier.objects.all()),
         "readonly": not can(request.user, "webinars.change_eventsponsor"),
         "can_remove": can(request.user, "webinars.delete_eventsponsor"),
-        "clicks": counts.get(es.pk, 0),
-        "clicks_by_placement": [(sponsors.PLACEMENT_LABELS.get(k, "Other"), n) for k, n in sorted(by_placement.items())],
         "click_url": sponsors.click_url(es),
+        **_results_context(request, es, new_report_url),
         **_billing_context(request, es),
     }, status=status)
+
+
+# ---------------------------------------------------------------------------
+# Results: metrics, leads and the sponsor report link (webinars/sponsor_analytics.py)
+# ---------------------------------------------------------------------------
+
+
+def _results_context(request, es, new_report_url=None):
+    data = sponsor_analytics.report(es)
+    rows = []
+    for placement in sponsor_analytics.IMPRESSION_PLACEMENTS + ("emails",):
+        ctr = data["ctr"].get(placement)
+        rows.append((
+            sponsors.PLACEMENT_LABELS.get(placement, placement),
+            data["impressions"].get(placement),
+            data["clicks"][placement],
+            None if ctr is None else f"{ctr * 100:.1f}%",
+        ))
+    if data["clicks"]["link"]:
+        rows.append(("Link without a placement", None, data["clicks"]["link"], None))
+    return {
+        "results": data,
+        "result_rows": rows,
+        "can_export_leads": es.lead_sharing and request.user.has_perm("webinars.view_person"),
+        "can_manage_report_link": can(request.user, "webinars.change_eventsponsor"),
+        "report_link_active": sponsor_analytics.report_link_active(es),
+        "new_report_url": new_report_url,
+    }
+
+
+def _csv(body, filename):
+    response = HttpResponse(body, content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@studio_view(perm="webinars.view_eventsponsor", methods=("GET",))
+def event_sponsor_metrics_csv(request, pk):
+    es = get_object_or_404(EventSponsor.objects.select_related("event", "sponsor", "tier"), pk=pk)
+    return _csv(sponsor_analytics.metrics_csv(es), sponsor_analytics.csv_filename(es, "metrics"))
+
+
+@studio_view(perm=("webinars.view_eventsponsor", "webinars.view_person"), methods=("GET",))
+def event_sponsor_leads_csv(request, pk):
+    es = get_object_or_404(EventSponsor.objects.select_related("event", "sponsor", "tier"), pk=pk)
+    if not es.lead_sharing:
+        messages.error(request, "This sponsor doesn't have lead sharing on this event.")
+        return redirect("studio:event-sponsor-edit", pk=es.pk)
+    body, count = sponsor_analytics.leads_csv(es)
+    audit("sponsor.leads_exported", user=request.user, obj=es, count=count, via="studio")
+    return _csv(body, sponsor_analytics.csv_filename(es, "leads"))
+
+
+@studio_view(perm="webinars.view_eventsponsor", write_perm="webinars.change_eventsponsor", methods=("POST",))
+def event_sponsor_report_link(request, pk, action):
+    es = get_object_or_404(EventSponsor.objects.select_related("event", "sponsor", "tier"), pk=pk)
+    if action == "revoke":
+        if sponsor_analytics.revoke_report_link(es, user=request.user):
+            messages.success(request, "Report link turned off. The old link no longer works.")
+        return redirect(reverse("studio:event-sponsor-edit", args=[es.pk]) + "#results-title")
+    if action != "issue":
+        return forbidden(request, "That action isn't available here.")
+    url, _expires = sponsor_analytics.issue_report_link(es, user=request.user)
+    # Rendered, not redirected: the link is shown once and never stored in a cookie or message.
+    response = _event_sponsor_page(request, es, new_report_url=url)
+    response["Cache-Control"] = "no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 # ---------------------------------------------------------------------------

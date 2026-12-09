@@ -35,7 +35,7 @@ Requires Node >= 18.17 (uses `crypto.randomUUID`, `Buffer` base64url and `node:t
 - Browser → `/webinar-api/profile` GET (`occurrenceId`, `formVersion`), `/webinar-api/registrations` POST and `/webinar-api/reset` POST.
 - Proxy → `/api/v1/profile`, `/api/v1/registrations`, `/api/v1/reset` with `Authorization: Bearer <PROXY_API_KEY>`. The key is server-held only.
 - Profile responses are projected to exactly `{recognized, missingFields, formVersion}`.
-- The POST body follows the SPEC shape exactly: `schemaVersion:'1'`, `occurrenceId`, `formVersion`, `idempotencyKey`, `profile`, `organization.externalIds[]`, `consents.{sms,analytics,advertising}`, `attribution.{parameters,identifiers,pageUrl,referrer}`, `customFields`.
+- The POST body follows the SPEC shape exactly: `schemaVersion:'1'`, `occurrenceId`, `formVersion`, `idempotencyKey`, `profile`, `organization.externalIds[]`, `consents.{sms,analytics,advertising,sponsors}`, `attribution.{parameters,identifiers,pageUrl,referrer}`, `customFields`.
 
 ## Security behaviour
 

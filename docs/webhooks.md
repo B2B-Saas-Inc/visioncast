@@ -14,7 +14,9 @@ Deliveries come from a PostgreSQL transactional outbox processed by the
 `registration.created`, `registration.updated`, `occurrence.cancelled`,
 `occurrence.rescheduled`, `reminder.due`, `recording.published`,
 `attendance.recorded`, `attendance.checked_in`, `follow_up.requested`,
-`engagement.recorded`.
+`engagement.recorded`, `sponsor_lead.shared`.
+
+`sponsor_lead.shared` is sent when a registrant agrees to share their details with the event's lead-sharing sponsors; `registration.sponsorLeadSharing` names them ([sponsors.md](sponsors.md#leads)). It's cancelled before sending if they withdrew meanwhile.
 
 `engagement.recorded` comes from a self-hosted live room ([hosting.md](hosting.md#livekit-self-hosted)), once per registrant, from about 10 minutes after the session's scheduled end, and again if something changes in the day after it ends, as survey answers come in. Its `engagement` group has `chatMessages`, `chat` (the first 20, each with `at` and `text`), `questions` (`at`, `text`, `answered`, `answer`), `polls` (`question`, `answer`) and `survey` (question to answer). Long text is shortened. It's personal, so it's sent only to destinations that list `engagement` in their allowed groups. Others get the event without it. Set `required_consents` on the destination if your own rules call for consent first. Native integrations don't receive it yet: use a webhook destination, or a workflow preset.
 
@@ -41,7 +43,7 @@ further deliveries.
 | `organization` | `externalIds: [{namespace, value, verified, source}]` (`browser` = unverified; `trusted_api` = verified) |
 | `consents` | `sms`, `analytics`, `advertising`: `{granted, disclosureVersion, recordedAt, withdrawnAt, source, serverVerified}` |
 | `attribution` | `firstTouch`, `registrationTouch`: `{parameters, identifiers, pageUrl, referrer, recordedAt}` (URLs stored without query/hash) |
-| `registration` | `id, status, attendance, formVersion, identityVerified, createdAt, updatedAt` |
+| `registration` | `id, status, attendance, formVersion, identityVerified, createdAt, updatedAt, sponsorLeadSharing` (`null`, or `{granted, sponsors[{id,name,slug}], disclosureVersion, recordedAt, withdrawnAt}`) |
 | `event` | self-contained snapshot: `id, slug, title, summary, heroImageUrl, cardImageUrl, aida{attention,interest,decision,action}, learningOutcomes, hosts[], topics[], thankYou, cta, sponsors[] (public projection, [sponsors.md](sponsors.md)), revision, occurrence{id,startsAt,endsAt,timezone,status,icsUid,icsSequence,cancelledAt, recordingUrl?, managedRoomUrl? \| (joinUrl?, waitingRoomUrl?)}` |
 | `delivery_metadata` | `deliveryId, destinationId, destinationKind, eventType, createdAt, attempt` |
 | `mapped` | only when the destination has a `field_mapping` (see below) |

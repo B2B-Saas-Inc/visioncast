@@ -53,3 +53,14 @@ label { font-weight: 600; }
 :focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
 @media (max-width: 480px) { .room-card { padding: 1.5rem; border-radius: 16px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* Sponsor report (webinars/sponsor_report_views.py) */
+.report .room-card { max-width: 46rem; }
+.report h2 { font-size: 1.1rem; margin: 1.5rem 0 0.75rem; }
+.report-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0.75rem; margin: 0; }
+.report-stats div { background: #f1ece4; border-radius: 12px; padding: 0.75rem 1rem; }
+.report-stats dt { font-size: 0.8rem; color: var(--muted); }
+.report-stats dd { margin: 0.2rem 0 0; font-size: 1.5rem; font-weight: 700; }
+.report-table { width: 100%; border-collapse: collapse; margin: 0 0 0.75rem; }
+.report-table th, .report-table td { text-align: left; padding: 0.5rem 0.4rem; border-bottom: 1px solid var(--border); }
+.report-table td { font-variant-numeric: tabular-nums; }
+.report-table tfoot th, .report-table tfoot td { font-weight: 700; border-bottom: 0; }

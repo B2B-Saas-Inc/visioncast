@@ -1,0 +1,53 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>{{ es.sponsor.name }} · {{ es.event.public_title }} · Sponsor report</title>
+  <link rel="stylesheet" href="{% static 'waiting_room/room.css' %}">
+</head>
+<body>
+<main class="room report" id="main">
+  <div class="room-card">
+    <p class="eyebrow">Sponsor report</p>
+    <h1>{{ es.event.public_title }}</h1>
+    <p class="hosts">{{ es.sponsor.name }}{% if data.tier %} · {{ data.tier }}{% endif %}</p>
+    {% if occurrences %}
+      <p class="small muted">{% for o in occurrences %}{{ o.starts_at|date:"j M Y, H:i e" }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+    {% endif %}
+
+    <h2>Audience</h2>
+    <dl class="report-stats">
+      <div><dt>Registered</dt><dd>{{ data.audience.registered }}</dd></div>
+      <div><dt>Attended</dt><dd>{{ data.audience.attended }}</dd></div>
+      <div><dt>No-shows</dt><dd>{{ data.audience.noShow }}</dd></div>
+      {% if data.leadSharing %}<div><dt>Leads</dt><dd>{{ data.leads }}</dd></div>{% endif %}
+    </dl>
+
+    <h2>Your placements</h2>
+    <table class="report-table">
+      <thead><tr><th scope="col">Placement</th><th scope="col">Shown</th><th scope="col">Clicks</th><th scope="col">Click rate</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr><th scope="row">{{ row.label }}</th><td>{% if row.impressions is None %}–{% else %}{{ row.impressions }}{% endif %}</td><td>{{ row.clicks }}</td><td>{{ row.ctr|default:"–" }}</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><th scope="row">Total</th><td>{{ data.impressions.total }}</td><td>{{ data.clicks.total }}</td><td>{{ total_ctr|default:"–" }}</td></tr></tfoot>
+    </table>
+    <p class="help">Shown counts the waiting room and the pages that report views. Emails aren't counted as shown. Clicks count at most 3 per visitor every 10 minutes. Attendance is as recorded by the organiser.</p>
+
+    <h2>Downloads</h2>
+    <p>
+      <a class="btn" href="/sponsor-report/{{ token }}/metrics.csv" rel="noreferrer">Metrics (CSV)</a>
+      {% if data.leadSharing %}<a class="btn btn-primary" href="/sponsor-report/{{ token }}/leads.csv" rel="noreferrer">Leads (CSV)</a>{% endif %}
+    </p>
+    {% if data.leadSharing %}
+      <p class="help">Leads are only registrants who agreed to share their details with you on the registration form. Use them as that agreement says, and remove anyone who asks you to.</p>
+    {% endif %}
+  </div>
+  <p class="room-foot">This private link expires {{ es.report_expires_at|date:"j M Y" }}. Don't forward it.</p>
+</main>
+</body>
+</html>

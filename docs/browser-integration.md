@@ -182,6 +182,7 @@ The SDK enhances every `form[data-webinar-form]`.
 | `name="custom.<key>"` | Custom field. `<key>` must match `^[A-Za-z][A-Za-z0-9_]{0,63}$`. |
 | `name="organization.externalId"` + `data-namespace` | External organisation ID. The namespace must match `^[a-z][a-z0-9_.-]{0,63}$`, otherwise the value is silently dropped. |
 | `name="consents.sms"` (checkbox) + `data-disclosure-version` | Explicit SMS consent. A missing disclosure version blocks submission. |
+| `name="consents.sponsors"` (checkbox) + `data-disclosure-version` | Agreement to share details with the event's lead-sharing sponsors. Use the event's `sponsorLeadSharing.disclosureText` and `disclosureVersion` ([sponsors.md](sponsors.md#leads)). Unticked by default. |
 | `[data-webinar-field]` | Optional wrapper. If present, the SDK hides and shows the wrapper; otherwise it hides the control and its `<label>`s. |
 | `[data-webinar-status]` | Status region (`role=status`, `aria-live=polite`). Created if absent. |
 | `[data-webinar-error]` | Error region (`role=alert`, `tabindex=-1`). Created at the top of the form if absent. |
@@ -265,6 +266,7 @@ is a valid E.164 number and how email is normalised.
 | `custom.<key>` | `customFields.<key>` |
 | `organization.externalId` (+ `data-namespace`) | `organization.externalIds[] = {namespace, value}` |
 | `consents.sms` (checkbox) | `consents.sms = {granted, disclosureVersion}` |
+| `consents.sponsors` (checkbox) | `consents.sponsors = {granted, disclosureVersion}` |
 | (from consent state) | `consents.analytics.granted`, `consents.advertising.granted` |
 
 Rules applied by the SDK:

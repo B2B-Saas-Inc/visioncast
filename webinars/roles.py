@@ -12,6 +12,8 @@ run ``manage.py sync_roles`` (docs/operations.md) to remove stale grants.
 * Editor – events/occurrences/series/hosts/topics/forms, attendance entries, the sponsor
   library and event sponsors (not tiers). No PII models.
 * Analyst – read-only catalogue, sponsors and registrations (PII masked in admin), reports.
+
+Sponsor lead consents are personal data: only Administrators see them (and the leads export).
 """
 
 ADMINISTRATOR = "Administrator"
@@ -51,6 +53,8 @@ WEBINARS_MODELS = [
     "eventsponsor",
     "sponsorclick",
     "sponsorinvoice",
+    "sponsorimpression",
+    "sponsorleadconsent",
 ]
 # ``previewmessage`` is deliberately absent: the preview mailbox holds invitation
 # accept links and registrants' codes/magic links, so it is superuser-only
@@ -95,6 +99,7 @@ def _editor():
     perms += _perms("eventsponsor", ("add", "change", "delete", "view"))
     perms += _perms("sponsorclick", ("view",))
     perms += _perms("sponsorinvoice", ("view",))
+    perms += _perms("sponsorimpression", ("view",))
     return perms
 
 
@@ -102,7 +107,7 @@ def _analyst():
     perms = []
     for model in (
         "event", "occurrence", "series", "host", "topic", "formversion", "registration", "attendanceevent", "checkin",
-        "sponsor", "sponsortier", "eventsponsor", "sponsorclick", "sponsorinvoice",
+        "sponsor", "sponsortier", "eventsponsor", "sponsorclick", "sponsorinvoice", "sponsorimpression",
     ):
         perms += _perms(model, ("view",))
     perms.append("webinars.view_reports")

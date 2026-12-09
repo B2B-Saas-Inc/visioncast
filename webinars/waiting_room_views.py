@@ -11,7 +11,7 @@ from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonRespons
 from django.template.response import TemplateResponse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from webinars import identity, ratelimit, sponsors
+from webinars import identity, ratelimit, sponsor_analytics, sponsors
 from webinars import waiting_room as wr
 from webinars.forms_schema import public_schema
 from webinars.mail import delivery_mode
@@ -73,6 +73,9 @@ def _render(request, occ, *, step=None, errors=None, values=None, status=200, em
         else:
             view = "complete"
             schema, fields = _fields_for(occ, cap)
+    lobby_sponsors = sponsors.for_placement(occ.event, "lobby")
+    if lobby_sponsors and request.method == "GET" and ratelimit.hit(request, "sponsor_view", key_suffix=str(occ.pk)):
+        sponsor_analytics.count_impressions([row["id"] for row in lobby_sponsors], "lobby")
     ctx = {
         "occ": occ,
         "event": occ.event,
@@ -87,7 +90,8 @@ def _render(request, occ, *, step=None, errors=None, values=None, status=200, em
         "email_disabled": delivery_mode() == "disabled",
         "poll_seconds": payload["pollAfterSeconds"],
         "hosts": list(occ.event.hosts.all()),
-        "sponsors": sponsors.for_placement(occ.event, "lobby"),
+        "sponsors": lobby_sponsors,
+        "sponsor_disclosure": sponsor_analytics.public_disclosure(occ.event) if view == "complete" else None,
     }
     return _no_store(TemplateResponse(request, TEMPLATE, ctx, status=status))
 
@@ -212,6 +216,11 @@ def room_register(request, code):
     form = occ.event.form_version
     if form.sms_disclosure_version and any(f["key"] == "phone" for f in fields):
         consents["sms"] = {"granted": request.POST.get("sms_consent") == "on", "disclosureVersion": form.sms_disclosure_version}
+    shown_version = (request.POST.get("sponsor_disclosure_version") or "")[:64]
+    if shown_version:
+        # The version the visitor was shown: if the sponsor list changed since, they're asked again.
+        values["sponsor_consent"] = request.POST.get("sponsor_consent") == "on"
+        consents[sponsor_analytics.CONSENT_KEY] = {"granted": values["sponsor_consent"], "disclosureVersion": shown_version}
     key = request.POST.get("idempotency_key") or ("wr-" + secrets.token_hex(16))
     # A paid retry (reload, back button, double submit) with a fresh key gets this browser's
     # open hold and its checkout back (registration._paid_hold), never a second seat.
@@ -239,6 +248,8 @@ def room_register(request, code):
                                                   "to payment; your seat stays held."},
                        values=values, status=202)
     errors = dict(body.get("fieldErrors") or {})
+    if f"consents.{sponsor_analytics.CONSENT_KEY}.disclosureVersion" in errors:
+        errors["_"] = "The list of sponsors changed. Check it and submit again."
     if not errors:
         errors["_"] = (body.get("error") or {}).get("message", "We couldn't save that. Try again.")
     return _render(request, occ, errors=errors, values=values, status=result.status_code)

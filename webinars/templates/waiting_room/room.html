@@ -55,6 +55,10 @@
       {% if sms and fields %}{% for f in fields %}{% if f.key == "phone" %}
         <label class="choice"><input type="checkbox" name="sms_consent"> <span>{{ sms.disclosureText|default:"Text me reminders about this session." }}</span></label>
       {% endif %}{% endfor %}{% endif %}
+      {% if sponsor_disclosure %}
+        <input type="hidden" name="sponsor_disclosure_version" value="{{ sponsor_disclosure.disclosureVersion }}">
+        <label class="choice"><input type="checkbox" name="sponsor_consent"{% if values.sponsor_consent %} checked{% endif %}> <span>{{ sponsor_disclosure.disclosureText }}</span></label>
+      {% endif %}
       <button class="btn btn-primary btn-lg" type="submit">{% if fields %}Save my seat{% else %}Confirm my seat{% endif %}</button>
     </form>
   </div>

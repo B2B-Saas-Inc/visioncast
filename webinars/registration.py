@@ -28,7 +28,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from webinars import attribution as attribution_mod
-from webinars import calendar_links, capacity, identity, normalization, outbox, scheduling
+from webinars import calendar_links, capacity, identity, normalization, outbox, scheduling, sponsor_analytics
 from webinars.audit import audit
 from webinars.models import (
     AttributionTouch,
@@ -162,6 +162,9 @@ def validate_envelope(payload):
             errors["consents"] = "Must be an object."
         else:
             for key, entry in consents.items():
+                if key == sponsor_analytics.CONSENT_KEY:
+                    errors.update(sponsor_analytics.validate_payload_entry(entry))
+                    continue
                 if key not in CONSENT_PURPOSES:
                     errors[f"consents.{str(key)[:32]}"] = "Unknown consent purpose."
                     continue
@@ -664,6 +667,14 @@ def _process(payload, capability, api_key, trusted, allow_started=False, *, req_
 
     consents = payload.get("consents") or {}
     sms_phone = _validate_consents(consents, form, person, verified, normalized)
+    sponsor_entry = consents.get(sponsor_analytics.CONSENT_KEY)
+    sponsor_disclosure, sponsor_error = sponsor_analytics.check_consent(occ.event, sponsor_entry)
+    if sponsor_error:
+        if fulfilling is None:
+            _abort(400, "validation_error", "Sponsor consent is invalid.", sponsor_error)
+        # A paid order is already charged: the sponsor list changed after checkout, so the old
+        # answer is not applied to the new list. Nothing is shared until they agree again.
+        sponsor_entry = None
 
     if fulfilling is None:
         from webinars import payments
@@ -745,6 +756,9 @@ def _process(payload, capability, api_key, trusted, allow_started=False, *, req_
 
     if consents:
         _record_consents(consents, form, person, registration, sms_phone, verified=verified)
+    lead_consent = None
+    if verified and sponsor_entry:
+        lead_consent = sponsor_analytics.record_consent(registration, sponsor_entry, sponsor_disclosure)
 
     cleaned = attribution_mod.clean_attribution(payload.get("attribution") or {}, consents)
     touch_kwargs = dict(
@@ -775,6 +789,8 @@ def _process(payload, capability, api_key, trusted, allow_started=False, *, req_
                 pass  # reminder slots for this generation already exist
         if reactivated or profile_changed or (verified and consents):
             outbox.enqueue_event("registration.updated", registration=registration, occurrence=occ)
+    if lead_consent is not None and lead_consent.granted:
+        outbox.enqueue_event("sponsor_lead.shared", registration=registration, occurrence=occ)
 
     if fulfilling is not None:
         # Webhook context: there is no browser to give a cookie to.

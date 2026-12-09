@@ -81,6 +81,7 @@ EVENT_TYPE_HELP = {
     "attendance.checked_in": ("Checked in", "Someone enters the waiting room and is admitted."),
     "follow_up.requested": ("Follow-up requested", "A teammate flags a registrant for follow-up."),
     "engagement.recorded": ("Live room engagement", "What someone said and voted in your own live room, after it ends."),
+    "sponsor_lead.shared": ("Sponsor lead shared", "A registrant agrees to share their details with the event's sponsors."),
 }
 
 GROUP_HELP = {
