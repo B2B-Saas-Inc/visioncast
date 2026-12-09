@@ -1,38 +1,17 @@
-# VisionCast brand
+# VisionCast identity
 
-The logo is a coral tile with a `>` and a dot. Read one way, it's a play button; read another, it's a code prompt; the dot is the live signal. Webinars, for the people who build websites.
+**Put webinars on your site.** The open-source headless CMS for virtual events.
 
-## Files
+Use the [repository thumbnail](social-preview-1280x640.png) as the brand reference. Its mint admission ticket pairs a real event, *Agents at the Wheel in Paid Media*, with [GrowthCast’s own event page](https://growthcast.app/events/agents-at-the-wheel). The ticket is editorial artwork, not a product screenshot. Edit the [SVG master](social-preview-1280x640.svg) when updating the preview.
 
-| File | Use |
+Three offset signal traces form an abstract V. The outlined wordmark repeats the upward cut on both i’s. Keep the geometry and relative spacing intact. On dark backgrounds use the mint mark (`#c6ffe4`) and paper lettering (`#f5f6f3`); on light backgrounds use ink (`#111518`). The mark can also appear alone. For motion, the three paths `phase-1` through `phase-3` can enter separately and resolve into the unchanged silhouette.
+
+| Asset | Use |
 |---|---|
-| `visioncast-logo.svg`, `visioncast-logo-light.png` | Full logo on light backgrounds |
-| `visioncast-logo-dark.svg`, `visioncast-logo-dark.png` | Full logo on dark backgrounds |
-| `visioncast-mark.svg`, `visioncast-mark-1024.png`, `visioncast-mark-512.png` | The mark alone: avatars, app icons, anywhere square |
-| `visioncast-icon-small.svg`, `favicon.ico` | 32 px and below: heavier strokes so the dot survives |
-| `visioncast-wordmark.svg` | The name alone, where the mark already appears |
-| `social-preview-1280x640.png` | GitHub social preview (Settings › General › Social preview) |
-| `social-card-1200x628.png`, `social-card-1080x1080.png` | Link previews and posts |
+| `visioncast-logo.svg`, `visioncast-logo-light.png` | Lockup on light backgrounds |
+| `visioncast-logo-dark.svg`, `visioncast-logo-dark.png` | Lockup on dark backgrounds, including the reference site's header |
+| `visioncast-wordmark.svg`, `visioncast-mark.svg` | Standalone outlined lettering and mark |
+| `visioncast-icon-small.svg`, `favicon.ico`, `visioncast-mark-{512,1024}.png` | Mint-on-ink icon for browser chrome, launchers and avatars |
+| `social-preview-1280x640.png`, `social-card-1200x628.png`, `social-card-1080x1080.png` | Repository preview and social cards |
 
-The SVGs are the masters. The wordmark is outlined, so it renders the same everywhere without the font installed.
-
-## Colours
-
-| Name | Hex | Where |
-|---|---|---|
-| Coral 600 | `#c2462e` | The tile; "Cast" on light backgrounds |
-| Coral, light | `#ec7a5f` | "Cast" on dark backgrounds |
-| Ink 950 | `#1c1a17` | "Vision" on light backgrounds |
-| Paper | `#faf8f4` | Light background |
-| Sand, light | `#f3efe8` | "Vision" on dark backgrounds |
-
-## Type
-
-The wordmark is [Fraunces](https://github.com/undercasetype/Fraunces) SemiBold at optical size 72, released under the SIL Open Font License 1.1. The studio's own headings use the system serif stack.
-
-## Use it well
-
-- Leave clear space around the logo at least as wide as the dot.
-- Don't recolour the tile, stretch it, or put the full logo on a busy photo. Use the mark alone on small or busy surfaces.
-- Below 32 px, use `visioncast-icon-small.svg`.
-- The attendee-facing waiting room carries your customer's event, so it stays unbranded on purpose.
+Use the static copies in `site/public/brand/`, `site/app/icon.svg` and `webinars/static/brand/` on their respective product surfaces. Customer-uploaded logos still take precedence. Do not impose VisionCast branding on customer event pages or the attendee waiting room.

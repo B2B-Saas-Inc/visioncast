@@ -1,7 +1,7 @@
 [project]
 name = "webinar-platform"
 version = "0.3.7-pre"
-description = "Self-hosted single-tenant webinar registration platform (Django + PostgreSQL)"
+description = "VisionCast: the open-source headless CMS for virtual events. Put webinars on your site."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
