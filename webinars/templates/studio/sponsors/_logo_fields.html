@@ -1,0 +1,17 @@
+{% comment %}Logo upload/URL pair. Params: legend, upload, remove, url_name, url_value, current, upload_error, url_error, readonly, help.{% endcomment %}
+<fieldset class="fieldset" id="id_{{ upload }}-group">
+  <legend>{{ legend }} <span class="optional muted small">(optional)</span></legend>
+  {% if help %}<p class="help">{{ help }}</p>{% endif %}
+  {% if current %}
+    <img src="{{ current.path }}" alt="Current {{ legend|lower }}" style="max-height:64px;max-width:240px;object-fit:contain;background:{% if upload == 'logo_dark_upload' %}#1c1a17{% else %}#fff{% endif %};padding:8px;border-radius:var(--r-md);border:1px solid var(--border)">
+    {% if not readonly %}<label class="choice"><input type="checkbox" name="{{ remove }}"> Remove the uploaded logo</label>{% endif %}
+  {% endif %}
+  {% if not readonly %}
+    <div class="field">
+      <label class="label" for="id_{{ upload }}">Upload</label>
+      <input class="input" type="file" id="id_{{ upload }}" name="{{ upload }}" accept="image/png,image/jpeg,image/webp"{% if upload_error %} aria-invalid="true"{% endif %}>
+    </div>
+  {% endif %}
+  {% include "studio/content/_field.html" with name=url_name label="…or a logo URL" kind="url" value=url_value error=url_error readonly=readonly optional=True %}
+  {% if upload_error %}<p class="field-error">{{ upload_error|join:" " }}</p>{% endif %}
+</fieldset>

@@ -266,6 +266,12 @@ def occurrence_links(occurrence, include_private_links):
     return {}
 
 
+def public_sponsors(event):
+    from webinars.sponsors import public_sponsors as project  # lazy: sponsors imports payments
+
+    return project(event)
+
+
 def _event_group(occurrence, include_private_links):
     event = occurrence.event
     if event.thank_you_mode == event.ThankYouMode.REDIRECT:
@@ -307,6 +313,8 @@ def _event_group(occurrence, include_private_links):
         "topics": [{"name": t.name, "slug": t.slug} for t in event.topics.all().order_by("name")],
         "thankYou": thank_you,
         "cta": event.cta,
+        # Public sponsor projection (webinars/sponsors.py): attendee emails render it.
+        "sponsors": public_sponsors(event),
         "revision": event.revision,
         "occurrence": occ,
     }

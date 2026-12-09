@@ -80,6 +80,7 @@ flowchart LR
 * **Sessions that behave.** Recurring series, real time zones (daylight-saving edge cases included), reschedules and cancellations that update calendar invites instead of duplicating them, and reminders that skip when late.
 * **A hosted waiting room.** A stable room link per session reveals the join URL only when the doors open and records check-ins as attendance. [docs/waiting-room.md](docs/waiting-room.md)
 * **RSS feeds of your events.** Upcoming sessions, past ones with their recordings, or both, at `/feeds/upcoming.xml`, `/feeds/past.xml` and `/feeds/events.xml`, each narrowed by topic or host if you like. Every item links to the event's page on your site. [docs/api-reference.md](docs/api-reference.md#rss-feeds-get-feedsupcomingxml-feedspastxml-feedseventsxml)
+* **Event sponsors.** A reusable sponsor library with tiers, logos for light and dark backgrounds, placements on the event page, waiting room and attendee emails, and tracked links with UTM parameters and click counts. [docs/sponsors.md](docs/sponsors.md)
 * **Seats and paid tickets** (preview). Hard seat limits with holds, Stripe Checkout, and a verified mailbox before any paid seat. Refunds stay in Stripe. [docs/tickets.md](docs/tickets.md)
 * **Reports and roles.** Registration and attendance per session, delivery health, and Administrator / Editor / Analyst roles with personal data masked for Analysts.
 

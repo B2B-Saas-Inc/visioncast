@@ -43,6 +43,13 @@ label { font-weight: 600; }
 .not-you { margin-top: 1.25rem; text-align: center; font-size: 0.875rem; }
 .notice { background: var(--warn-soft); color: var(--warn); padding: 0.75rem 1rem; border-radius: 10px; }
 .small { font-size: 0.875rem; } .muted { color: var(--muted); }
+.sponsors { border-top: 1px solid var(--border); margin-top: 1.25rem; padding-top: 1rem; text-align: center; }
+.sponsors-title { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 0.75rem; }
+.sponsor-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 1rem 1.5rem; }
+.sponsor img { display: block; width: auto; max-width: 160px; object-fit: contain; }
+.sponsor-large img { height: 48px; max-width: 220px; } .sponsor-medium img { height: 36px; } .sponsor-small img { height: 24px; max-width: 120px; }
+.sponsor a { display: inline-block; color: var(--text); text-decoration: none; }
+.sponsor-name { font-weight: 700; }
 :focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
 @media (max-width: 480px) { .room-card { padding: 1.5rem; border-radius: 16px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

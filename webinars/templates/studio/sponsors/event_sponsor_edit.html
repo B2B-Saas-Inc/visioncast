@@ -1,0 +1,39 @@
+{% extends "studio/base.html" %}
+{% block title %}{{ es.sponsor.name }} on {{ es.event.internal_name }}{% endblock %}
+{% block breadcrumbs %}<nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{% url 'studio:events' %}">Events</a> / <a href="{% url 'studio:event-edit' es.event.pk %}">{{ es.event.internal_name }}</a> / <span aria-current="page">{{ es.sponsor.name }}</span></nav>{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">Sponsor on this event</p><h1>{{ es.sponsor.name }}</h1></div></div>
+{% if errors %}<div class="error-summary" role="alert" tabindex="-1" autofocus><h2>Please fix the following before saving</h2><p>Check the highlighted fields.</p></div>{% endif %}
+{% if readonly %}<p class="callout" role="note">Your role can view this sponsor placement but not change it.</p>{% endif %}
+<div class="layout-split">
+  <form method="post" class="panel" novalidate>
+    {% csrf_token %}
+    <div class="panel-body">
+      {% include "studio/sponsors/_event_sponsor_fields.html" with values=values errors=errors readonly=readonly prefix="id_" %}
+      <div class="field">
+        <label class="label" for="id_position">Order within the tier</label>
+        <input class="input" type="number" min="0" max="1000" id="id_position" name="position" value="{{ values.position }}"{% if readonly %} disabled{% endif %}>
+      </div>
+    </div>
+    {% if not readonly %}<div class="panel-foot form-actions" style="margin-top:0"><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+  <aside class="stack">
+    <section class="panel" aria-labelledby="clicks-title">
+      <div class="panel-head"><h2 id="clicks-title">Clicks</h2><span class="badge">{{ clicks }}</span></div>
+      <div class="panel-body">
+        {% if clicks_by_placement %}<ul>{% for label, n in clicks_by_placement %}<li>{{ label }}: {{ n }}</li>{% endfor %}</ul>{% else %}<p class="help">No clicks yet.</p>{% endif %}
+        {% if click_url %}<p class="small muted">Tracked link: <code>{{ click_url }}</code></p>{% else %}<p class="help">Add a website or a link for this event to track clicks.</p>{% endif %}
+      </div>
+    </section>
+    {% if can_remove %}
+    <section class="panel" aria-labelledby="remove-title">
+      <div class="panel-head"><h2 id="remove-title">Remove from event</h2></div>
+      <form method="post" action="{% url 'studio:event-sponsor-delete' es.pk %}" class="panel-body" data-confirm="Remove this sponsor from the event? Its click history goes too.">
+        {% csrf_token %}
+        <button class="btn btn-danger btn-sm" type="submit">{% include "studio/_icon.html" with name="trash" size=16 %} Remove sponsor</button>
+      </form>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

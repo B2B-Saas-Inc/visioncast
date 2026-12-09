@@ -38,7 +38,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from webinars import __version__
-from webinars import calendar_links, identity, ratelimit
+from webinars import calendar_links, identity, ratelimit, sponsors
 from webinars.api import queries
 from webinars.api.auth import api_key_from_request, has_scope
 from webinars.audit import audit
@@ -183,6 +183,8 @@ def serialize_event(event):
         "topics": [{"name": t.name, "slug": t.slug} for t in event.topics.all()],
         "formVersion": event.form_version.version,
         "cta": event.cta,
+        # Sponsors in display order with their placements (webinars/sponsors.py, docs/sponsors.md).
+        "sponsors": sponsors.public_sponsors(event),
         "occurrences": [serialize_occurrence(o) for o in event.occurrences.all()],
     }
 

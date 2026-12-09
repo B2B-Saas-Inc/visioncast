@@ -609,9 +609,18 @@ def _render_editor(request, event, *, values=None, errors=None, session_values=N
             "cover_max_side": covers.MAX_DIMENSION,
             "default_register_label": DEFAULT_REGISTER_LABEL,
             "default_confirm_label": DEFAULT_CONFIRM_LABEL,
+            **_sponsor_panel(event, user),
         },
         status=status,
     )
+
+
+def _sponsor_panel(event, user):
+    if not user.has_perm("webinars.view_eventsponsor"):
+        return {"show_sponsors": False}
+    from webinars.studio.views_sponsors import event_panel
+
+    return {"show_sponsors": True, **event_panel(event, user)}
 
 
 @studio_view(perm="webinars.view_event", write_perm="webinars.change_event")

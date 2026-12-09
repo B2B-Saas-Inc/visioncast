@@ -1,0 +1,15 @@
+"""Studio sponsor routes. Namespace ("studio") comes from webinars/studio/urls.py."""
+from django.urls import path
+
+from webinars.studio import views_sponsors as v
+
+urlpatterns = [
+    path("sponsors/", v.sponsor_index, name="sponsors"),
+    path("sponsors/tiers/<slug:slug>/", v.tier_edit, name="sponsor-tier-edit"),
+    path("sponsors/tiers/<slug:slug>/delete/", v.tier_delete, name="sponsor-tier-delete"),
+    path("sponsors/<slug:slug>/", v.sponsor_edit, name="sponsor-edit"),
+    path("sponsors/<slug:slug>/delete/", v.sponsor_delete, name="sponsor-delete"),
+    path("events/<uuid:pk>/sponsors/add", v.event_sponsor_add, name="event-sponsor-add"),
+    path("event-sponsors/<uuid:pk>/", v.event_sponsor_edit, name="event-sponsor-edit"),
+    path("event-sponsors/<uuid:pk>/delete", v.event_sponsor_delete, name="event-sponsor-delete"),
+]

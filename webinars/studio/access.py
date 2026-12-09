@@ -111,6 +111,7 @@ def nav_items(request):
                     (("Events", "studio:events", "calendar", "/studio/(events|sessions)"), user.has_perm("webinars.view_event")),
                     (("Registration forms", "studio:forms", "form", "/studio/forms"), user.has_perm("webinars.view_formversion")),
                     (("Hosts & topics", "studio:hosts", "people", "/studio/(hosts|topics)"), user.has_perm("webinars.view_host")),
+                    (("Sponsors", "studio:sponsors", "star", "/studio/(sponsors|event-sponsors)"), user.has_perm("webinars.view_sponsor")),
                 )
                 if ok
             ],

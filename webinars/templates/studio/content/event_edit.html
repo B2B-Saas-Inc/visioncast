@@ -237,6 +237,47 @@
       {% endif %}
     </section>
 
+    {% if show_sponsors %}
+    <section class="panel" aria-labelledby="sponsors-title">
+      <div class="panel-head"><h2 id="sponsors-title">Sponsors</h2>{% if can_view_sponsors %}<a class="small" href="{% url 'studio:sponsors' %}">Sponsor library</a>{% endif %}</div>
+      {% if event_sponsors %}
+        <ul class="list-rows">
+          {% for item in event_sponsors %}
+            <li>
+              <div class="grow">
+                <a href="{% url 'studio:event-sponsor-edit' item.row.pk %}"><strong>{{ item.row.sponsor.name }}</strong></a>{% if item.row.tier %} <span class="badge">{{ item.row.tier.name }}</span>{% endif %}
+                <p class="small muted" style="margin:0">{{ item.placements|join:", " }}{% if item.price %} · {{ item.price }}{% endif %}{% if item.row.lead_sharing %} · lead sharing{% endif %}</p>
+              </div>
+              <span class="small muted">{{ item.clicks }} click{{ item.clicks|pluralize }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="panel-body"><p class="help">No sponsors on this event.</p></div>
+      {% endif %}
+      {% if can_add_event_sponsor %}
+        {% if sponsor_choices %}
+        <details class="disclosure" style="border:0;border-top:1px solid var(--border);border-radius:0">
+          <summary id="add-sponsor-title">Add a sponsor</summary>
+          <form method="post" action="{% url 'studio:event-sponsor-add' event.pk %}" class="panel-body" novalidate aria-labelledby="add-sponsor-title">
+            {% csrf_token %}
+            <div class="field">
+              <label class="label" for="id_es_sponsor">Sponsor</label>
+              <select class="select" id="id_es_sponsor" name="sponsor">
+                {% for s in sponsor_choices %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}
+              </select>
+            </div>
+            {% include "studio/sponsors/_event_sponsor_fields.html" with values=None errors=None prefix="id_es_" %}
+            <div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">{% include "studio/_icon.html" with name="plus" size=16 %} Add sponsor</button></div>
+          </form>
+        </details>
+        {% else %}
+          <div class="panel-body"><p class="help">{% if can_view_sponsors %}Every saved sponsor is on this event. <a href="{% url 'studio:sponsors' %}">Save another sponsor</a> to add it.{% endif %}</p></div>
+        {% endif %}
+      {% endif %}
+    </section>
+    {% endif %}
+
     {% if can_delete %}
       <section class="panel" aria-labelledby="danger-title">
         <div class="panel-head"><h2 id="danger-title">Delete event</h2></div>

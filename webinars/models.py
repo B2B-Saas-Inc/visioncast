@@ -1059,6 +1059,162 @@ class AttendanceImportRow(models.Model):
         ordering = ["created_at"]
 
 
+# --------------------------------------------------------------------------
+# Sponsors (webinars/sponsors.py, docs/sponsors.md)
+# --------------------------------------------------------------------------
+
+# Where a sponsor can appear. The public API lists each sponsor's placements; the event page,
+# the waiting room, the live room and the attendee emails each show only sponsors placed there.
+SPONSOR_PLACEMENTS = (
+    ("event_page", "Event page"),
+    ("lobby", "Waiting room"),
+    ("live_room", "Live room"),
+    ("emails", "Attendee emails"),
+)
+SPONSOR_PLACEMENT_KEYS = tuple(key for key, _label in SPONSOR_PLACEMENTS)
+
+
+class SponsorTier(TimestampedModel):
+    """A sponsorship level such as Title, Gold or Partner. Lower ``rank`` is more prominent.
+
+    ``placements`` is the default set for sponsors at this level (empty means every placement);
+    ``max_per_event`` caps how many sponsors one event may sell at this level (null: no cap).
+    ``default_price_minor`` pre-fills the agreed price when a sponsor is added to an event.
+    """
+
+    class LogoSize(models.TextChoices):
+        LARGE = "large", "Large"
+        MEDIUM = "medium", "Medium"
+        SMALL = "small", "Small"
+
+    name = models.CharField(max_length=80)
+    slug = models.SlugField(max_length=80, unique=True)
+    rank = models.PositiveSmallIntegerField(default=10, help_text="Lower shows first.")
+    logo_size = models.CharField(max_length=8, choices=LogoSize.choices, default=LogoSize.MEDIUM)
+    placements = models.JSONField(default=list, blank=True)
+    max_per_event = models.PositiveSmallIntegerField(null=True, blank=True)
+    default_price_minor = models.PositiveIntegerField(null=True, blank=True)
+    currency = models.CharField(max_length=3, blank=True)
+
+    class Meta:
+        ordering = ["rank", "name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(default_price_minor__isnull=True) | ~Q(currency=""),
+                name="sponsortier_price_requires_currency",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Sponsor(TimestampedModel):
+    """A saved sponsor, reusable across events.
+
+    Logos follow the event cover rules: an upload (validated, re-encoded ``CoverImage``) or an
+    https URL, never both. ``logo_dark`` is the variant for dark backgrounds. The contact is a
+    business contact for billing and reports, not an attendee: it is never public.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=120)
+    slug = models.SlugField(max_length=120, unique=True)
+    tagline = models.CharField(max_length=160, blank=True)
+    website_url = models.URLField(max_length=1000, blank=True)
+    logo_image = models.ForeignKey(CoverImage, null=True, blank=True, on_delete=models.PROTECT, related_name="sponsor_logos")
+    logo_image_url = models.URLField(max_length=1000, blank=True)
+    logo_dark_image = models.ForeignKey(
+        CoverImage, null=True, blank=True, on_delete=models.PROTECT, related_name="sponsor_dark_logos"
+    )
+    logo_dark_image_url = models.URLField(max_length=1000, blank=True)
+    logo_alt = models.CharField(max_length=160, blank=True, help_text="Blank uses “<name> logo”.")
+    contact_name = models.CharField(max_length=160, blank=True)
+    contact_email = models.EmailField(max_length=254, blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def logo_src(self):
+        if self.logo_image_id:
+            return self.logo_image.public_url
+        return self.logo_image_url
+
+    @property
+    def logo_dark_src(self):
+        if self.logo_dark_image_id:
+            return self.logo_dark_image.public_url
+        return self.logo_dark_image_url
+
+    @property
+    def alt_text(self):
+        return self.logo_alt or f"{self.name} logo"
+
+
+class EventSponsor(TimestampedModel):
+    """A sponsor on one event: its tier, order, placements and the agreed terms.
+
+    ``placements`` empty means the tier's placements (or every placement without a tier).
+    ``link_url`` overrides the sponsor's website for this event. ``click_token`` names the
+    tracked redirect ``/s/<token>``, which adds UTM parameters and counts clicks.
+    ``lead_sharing`` records that the sponsor negotiated access to leads; who is shared still
+    depends on each attendee's consent.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="event_sponsors")
+    sponsor = models.ForeignKey(Sponsor, on_delete=models.PROTECT, related_name="event_sponsors")
+    tier = models.ForeignKey(SponsorTier, null=True, blank=True, on_delete=models.PROTECT, related_name="event_sponsors")
+    position = models.PositiveSmallIntegerField(default=0)
+    placements = models.JSONField(default=list, blank=True)
+    link_url = models.URLField(max_length=1000, blank=True)
+    cta_label = models.CharField(max_length=40, blank=True)
+    lead_sharing = models.BooleanField(default=False)
+    price_minor = models.PositiveIntegerField(null=True, blank=True)
+    currency = models.CharField(max_length=3, blank=True)
+    click_token = models.CharField(max_length=32, unique=True)
+
+    class Meta:
+        ordering = ["position", "created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["event", "sponsor"], name="eventsponsor_unique_sponsor"),
+            models.CheckConstraint(
+                condition=Q(price_minor__isnull=True) | ~Q(currency=""),
+                name="eventsponsor_price_requires_currency",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.sponsor} on {self.event}"
+
+    @property
+    def effective_placements(self):
+        if self.placements:
+            chosen = self.placements
+        elif self.tier_id and self.tier.placements:
+            chosen = self.tier.placements
+        else:
+            chosen = SPONSOR_PLACEMENT_KEYS
+        return [key for key in SPONSOR_PLACEMENT_KEYS if key in chosen]
+
+    @property
+    def target_url(self):
+        return self.link_url or self.sponsor.website_url
+
+
+class SponsorClick(models.Model):
+    """One counted click on a sponsor link. No visitor data: the placement and the time only."""
+
+    event_sponsor = models.ForeignKey(EventSponsor, on_delete=models.CASCADE, related_name="clicks")
+    placement = models.CharField(max_length=16, blank=True)
+    clicked_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+
 class AuditLog(models.Model):
     """No PII or secrets: only ids, action names and non-sensitive metadata."""
 

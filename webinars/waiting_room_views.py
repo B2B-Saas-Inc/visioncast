@@ -11,7 +11,7 @@ from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonRespons
 from django.template.response import TemplateResponse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from webinars import identity, ratelimit
+from webinars import identity, ratelimit, sponsors
 from webinars import waiting_room as wr
 from webinars.forms_schema import public_schema
 from webinars.mail import delivery_mode
@@ -87,6 +87,7 @@ def _render(request, occ, *, step=None, errors=None, values=None, status=200, em
         "email_disabled": delivery_mode() == "disabled",
         "poll_seconds": payload["pollAfterSeconds"],
         "hosts": list(occ.event.hosts.all()),
+        "sponsors": sponsors.for_placement(occ.event, "lobby"),
     }
     return _no_store(TemplateResponse(request, TEMPLATE, ctx, status=status))
 

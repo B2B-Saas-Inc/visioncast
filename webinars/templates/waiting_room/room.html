@@ -88,6 +88,21 @@
   </div>
 {% endif %}
 
+{% if sponsors %}
+  <section class="sponsors" aria-labelledby="sponsors-title">
+    <h2 id="sponsors-title" class="sponsors-title">Brought to you by</h2>
+    <ul class="sponsor-list">
+      {% for s in sponsors %}
+        <li class="sponsor sponsor-{{ s.size }}">
+          {% if s.href %}<a href="{{ s.href }}" target="_blank" rel="noopener sponsored">{% endif %}
+          {% if s.logo %}<img src="{{ s.logo }}" alt="{{ s.alt }}" loading="lazy" decoding="async">{% else %}<span class="sponsor-name">{{ s.name }}</span>{% endif %}
+          {% if s.href %}</a>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
 {% if view == "registered" or view == "complete" %}
   <form method="post" action="/w/{{ occ.waiting_room_code }}/reset" class="not-you">{% csrf_token %}
     <button class="link-button" type="submit">Not you? Sign out of this device</button>

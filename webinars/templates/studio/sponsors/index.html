@@ -1,0 +1,73 @@
+{% extends "studio/base.html" %}
+{% block title %}Sponsors{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Content</p>
+    <h1>Sponsors</h1>
+    <p class="lede">Save a sponsor once and add it to any event. Tiers decide the order, logo size and where sponsors appear.</p>
+  </div>
+</div>
+
+<div class="layout-split">
+  <section class="panel" aria-labelledby="library-title">
+    <div class="panel-head"><h2 id="library-title">Sponsor library</h2></div>
+    {% if sponsors %}
+      <ul class="list-rows">
+        {% for s in sponsors %}
+          <li>
+            {% if s.logo_image %}<img src="{{ s.logo_image.path }}" alt="" style="height:28px;width:72px;object-fit:contain">{% else %}{% include "studio/_icon.html" with name="star" %}{% endif %}
+            <div class="grow"><a href="{% url 'studio:sponsor-edit' s.slug %}"><strong>{{ s.name }}</strong></a><p class="small muted" style="margin:0">{{ s.tagline|default:s.website_url|default:"No website yet" }}</p></div>
+            <span class="small muted">{{ s.event_count }} event{{ s.event_count|pluralize }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="empty"><h2>No sponsors yet</h2><p>Add the companies that support your events.</p></div>
+    {% endif %}
+  </section>
+
+  {% if can_add_sponsor %}
+    <form method="post" action="{% url 'studio:sponsors' %}" enctype="multipart/form-data" class="panel" novalidate aria-labelledby="add-sponsor-title">
+      {% csrf_token %}
+      <input type="hidden" name="kind" value="sponsor">
+      <div class="panel-head"><h2 id="add-sponsor-title">Add a sponsor</h2></div>
+      <div class="panel-body">
+        {% if errors %}<div class="error-summary" role="alert" tabindex="-1" autofocus><h2>The sponsor wasn't saved</h2><p>Check the highlighted fields.</p></div>{% endif %}
+        {% include "studio/sponsors/_sponsor_fields.html" with values=values errors=errors readonly=False sponsor=None %}
+      </div>
+      <div class="panel-foot form-actions" style="margin-top:0"><button class="btn btn-primary" type="submit">Save sponsor</button></div>
+    </form>
+  {% endif %}
+</div>
+
+<div class="layout-split" id="tiers" style="margin-top:var(--s-6)">
+  <section class="panel" aria-labelledby="tiers-title">
+    <div class="panel-head"><h2 id="tiers-title">Tiers</h2></div>
+    {% if tiers %}
+      <ul class="list-rows">
+        {% for t in tiers %}
+          <li>
+            <div class="grow"><a href="{% url 'studio:sponsor-tier-edit' t.slug %}"><strong>{{ t.name }}</strong></a> <span class="small muted">{{ t.get_logo_size_display }} logos{% if t.max_per_event %} · up to {{ t.max_per_event }} per event{% endif %}</span></div>
+            <span class="small muted">{{ t.event_count }} placement{{ t.event_count|pluralize }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="empty"><h2>No tiers yet</h2><p>Tiers like Title, Gold or Partner are optional.</p></div>
+    {% endif %}
+  </section>
+  {% if can_add_tier %}
+    <form method="post" action="{% url 'studio:sponsors' %}" class="panel" novalidate aria-labelledby="add-tier-title">
+      {% csrf_token %}
+      <input type="hidden" name="kind" value="tier">
+      <div class="panel-head"><h2 id="add-tier-title">Add a tier</h2></div>
+      <div class="panel-body">
+        {% if tier_errors %}<div class="error-summary" role="alert" tabindex="-1" autofocus><h2>The tier wasn't added</h2><p>Check the highlighted fields.</p></div>{% endif %}
+        {% include "studio/sponsors/_tier_fields.html" with values=tier_values errors=tier_errors readonly=False %}
+      </div>
+      <div class="panel-foot form-actions" style="margin-top:0"><button class="btn btn-primary" type="submit">Add tier</button></div>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% comment %}Sponsor library fields. Params: values, errors, readonly, sponsor (optional).{% endcomment %}
+{% include "studio/content/_field.html" with name="name" label="Name" value=values.name error=errors.name readonly=readonly %}
+{% include "studio/content/_field.html" with name="slug" label="Slug" value=values.slug error=errors.slug readonly=readonly help="Lowercase with dashes, e.g. acme-cloud. Used in the API." %}
+{% include "studio/content/_field.html" with name="tagline" label="Tagline" value=values.tagline error=errors.tagline readonly=readonly optional=True maxlength=160 help="One line pages may show under the logo." %}
+{% include "studio/content/_field.html" with name="website_url" label="Website" kind="url" value=values.website_url error=errors.website_url readonly=readonly optional=True %}
+{% include "studio/sponsors/_logo_fields.html" with legend="Logo" upload="logo_upload" remove="remove_logo" url_name="logo_image_url" url_value=values.logo_image_url current=sponsor.logo_image upload_error=errors.logo_upload url_error=errors.logo_image_url help="For light backgrounds. PNG, JPEG or WebP; a wide logo with transparent background works best. SVG isn't accepted." %}
+{% include "studio/sponsors/_logo_fields.html" with legend="Logo for dark backgrounds" upload="logo_dark_upload" remove="remove_logo_dark" url_name="logo_dark_image_url" url_value=values.logo_dark_image_url current=sponsor.logo_dark_image upload_error=errors.logo_dark_upload url_error=errors.logo_dark_image_url help="Used on dark pages such as the live room. Without it, pages use the regular logo." %}
+{% include "studio/content/_field.html" with name="logo_alt" label="Logo alt text" value=values.logo_alt error=errors.logo_alt readonly=readonly optional=True help="Blank uses “<name> logo”." %}
+<fieldset class="fieldset">
+  <legend>Private to your team</legend>
+  <div class="grid-2">
+    {% include "studio/content/_field.html" with name="contact_name" label="Contact name" value=values.contact_name error=errors.contact_name readonly=readonly optional=True %}
+    {% include "studio/content/_field.html" with name="contact_email" label="Contact email" value=values.contact_email error=errors.contact_email readonly=readonly optional=True help="Where invoices and reports will go." %}
+  </div>
+  {% include "studio/content/_field.html" with name="notes" label="Notes" kind="textarea" value=values.notes error=errors.notes readonly=readonly optional=True %}
+</fieldset>
