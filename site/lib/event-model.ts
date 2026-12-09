@@ -5,9 +5,13 @@
  */
 import { CALENDAR_WEB_LINKS, isPlainObject, rewriteIcsUrl, webCalendarLink } from './proxy-core.ts';
 
+export type HostRole = 'host' | 'guest';
+
 export interface Host {
   name: string;
   slug: string;
+  /** "host" runs the session; "guest" is an invited speaker. Older servers omit it: read as "host". */
+  role: HostRole;
   title: string;
 }
 
@@ -170,7 +174,12 @@ export function parseEvent(raw: unknown): EventItem | null {
       .map((o) => o.slice(0, 1000)),
     hosts: hosts
       .filter(isPlainObject)
-      .map((h) => ({ name: str(h.name, 300), slug: str(h.slug, 200), title: str(h.title, 300) }))
+      .map((h) => ({
+        name: str(h.name, 300),
+        slug: str(h.slug, 200),
+        role: (h.role === 'guest' ? 'guest' : 'host') as HostRole,
+        title: str(h.title, 300),
+      }))
       .filter((h) => h.name),
     topics: topics
       .filter(isPlainObject)

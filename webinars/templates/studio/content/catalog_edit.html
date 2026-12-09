@@ -17,6 +17,7 @@
       {% if kind == "host" %}
         {% include "studio/content/_field.html" with name="host-name" label="Name" value=form.name.value error=form.name.errors readonly=readonly %}
         {% include "studio/content/_field.html" with name="host-slug" label="Slug" value=form.slug.value error=form.slug.errors readonly=readonly help="Changing it changes the host's address in the API." %}
+        {% include "studio/content/_host_role_field.html" with form=form readonly=readonly %}
         {% include "studio/content/_field.html" with name="host-title" label="Title" value=form.title.value error=form.title.errors readonly=readonly optional=True %}
         {% include "studio/content/_field.html" with name="host-bio" label="Bio" kind="textarea-lg" value=form.bio.value error=form.bio.errors readonly=readonly optional=True %}
         {% include "studio/content/_field.html" with name="host-image_url" label="Photo URL" kind="url" value=form.image_url.value error=form.image_url.errors readonly=readonly optional=True %}

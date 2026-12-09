@@ -558,7 +558,8 @@ def _render_editor(request, event, *, values=None, errors=None, session_values=N
     outcomes = outcomes + [""] * max(0, OUTCOME_ROWS - len(outcomes))
     selected_hosts = set(values.get("hosts", []))
     selected_topics = set(values.get("topics", []))
-    hosts = [{"pk": h.pk, "name": h.name, "title": h.title, "checked": str(h.pk) in selected_hosts} for h in Host.objects.all()]
+    hosts = [{"pk": h.pk, "name": h.name, "title": h.title, "role": h.role, "role_label": h.get_role_display(),
+              "checked": str(h.pk) in selected_hosts} for h in Host.objects.all()]
     topics = [{"pk": t.pk, "name": t.name, "checked": str(t.pk) in selected_topics} for t in Topic.objects.all()]
     form_versions = [
         {"pk": fv.pk, "label": fv.version + (f" — {fv.description}" if fv.description else ""),

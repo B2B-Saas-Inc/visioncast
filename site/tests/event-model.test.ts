@@ -57,13 +57,31 @@ test('parseEvent keeps documented public fields only', () => {
   const e = parseEvent(rawEvent());
   assert.ok(e);
   assert.deepEqual(e.learningOutcomes, ['A']);
-  assert.deepEqual(e.hosts, [{ name: 'Ada Lovelace', slug: 'ada', title: 'Analyst' }]);
+  assert.deepEqual(e.hosts, [{ name: 'Ada Lovelace', slug: 'ada', role: 'host', title: 'Analyst' }]);
   const occ = e.occurrences[0];
   assert.equal(occ.icsUrl, `/webinar-api/calendar.ics?occurrenceId=${OCC}`);
   assert.ok(occ.googleUrl?.startsWith('https://calendar.google.com/'));
   assert.equal(occ.outlookUrl, null);
   assert.ok(!JSON.stringify(e).includes('provider.example'));
   assert.ok(!JSON.stringify(e).includes('api.example.com'));
+});
+
+test('parseEvent reads each speaker as a host or a guest', () => {
+  const e = parseEvent(
+    rawEvent({
+      hosts: [
+        { name: 'Ada', slug: 'ada', role: 'host', title: '' },
+        { name: 'Grace', slug: 'grace', role: 'guest', title: 'Admiral' },
+        { name: 'Old', slug: 'old', title: '' },
+        { name: 'Odd', slug: 'odd', role: 'producer', title: '' },
+      ],
+    }),
+  );
+  assert.ok(e);
+  assert.deepEqual(
+    e.hosts.map((h) => h.role),
+    ['host', 'guest', 'host', 'host'],
+  );
 });
 
 test('parseEvent rejects bad slugs and drops bad occurrences', () => {

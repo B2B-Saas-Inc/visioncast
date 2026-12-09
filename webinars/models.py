@@ -28,8 +28,19 @@ class TimestampedModel(models.Model):
 
 
 class Host(TimestampedModel):
+    """A speaker on events. ``role`` labels them as one of the event's own hosts or as
+    an invited guest; it is shown in the studio and returned by every API that lists speakers."""
+
+    class Role(models.TextChoices):
+        HOST = "host", "Host"
+        GUEST = "guest", "Guest"
+
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=120, unique=True)
+    role = models.CharField(
+        max_length=16, choices=Role.choices, default=Role.HOST,
+        help_text="Host: runs the session. Guest: an invited speaker.",
+    )
     title = models.CharField(max_length=200, blank=True)
     bio = models.TextField(blank=True)
     image_url = models.URLField(max_length=1000, blank=True)

@@ -54,7 +54,7 @@
           {% for h in hosts %}
             <div class="pv-host row" style="align-items:flex-start;gap:var(--s-3)">
               {% if h.image_url %}<img src="{{ h.image_url }}" alt="">{% endif %}
-              <div><strong>{{ h.name }}</strong>{% if h.title %}<div class="small muted">{{ h.title }}</div>{% endif %}{% if h.bio %}<p class="small">{{ h.bio }}</p>{% endif %}</div>
+              <div><strong>{{ h.name }}</strong>{% if h.role == "guest" %} <span class="badge badge-plain">Guest</span>{% endif %}{% if h.title %}<div class="small muted">{{ h.title }}</div>{% endif %}{% if h.bio %}<p class="small">{{ h.bio }}</p>{% endif %}</div>
             </div>
           {% endfor %}
         </div>

@@ -339,7 +339,7 @@ def _event_group(occurrence, include_private_links):
         },
         "learningOutcomes": list(event.learning_outcomes or []),
         "hosts": [
-            {"name": h.name, "slug": h.slug, "title": h.title, "imageUrl": h.image_url or None}
+            {"name": h.name, "slug": h.slug, "role": h.role, "title": h.title, "imageUrl": h.image_url or None}
             for h in event.hosts.all().order_by("name")
         ],
         "topics": [{"name": t.name, "slug": t.slug} for t in event.topics.all().order_by("name")],
