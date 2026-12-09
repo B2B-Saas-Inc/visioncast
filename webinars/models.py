@@ -112,7 +112,7 @@ class CoverImage(models.Model):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(default=timezone.now)
 
-    EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
+    EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg"}
 
     @property
     def path(self):

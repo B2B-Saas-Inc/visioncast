@@ -132,7 +132,7 @@ def _save_with_logos(request, values, instance=None):
             images[attr] = sponsors.UNCHANGED
             if upload:
                 try:
-                    images[attr] = covers.create_cover(upload, user=request.user)
+                    images[attr] = covers.create_cover(upload, user=request.user, allow_svg=True)
                 except ValidationError as exc:
                     raise sponsors.SponsorErrors({upload_name: exc.messages})
             elif remove_name in request.POST:

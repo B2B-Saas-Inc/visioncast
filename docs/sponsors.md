@@ -15,7 +15,7 @@ This page covers the library, tiers, sponsors on events, placements, logos, trac
 
 **Placements** are where a sponsor appears: `event_page`, `lobby` (the waiting room), `live_room` and `emails`. A sponsor on an event uses its own placements when any are set, else its tier's, else all four.
 
-**Logos** follow the event cover rules: PNG, JPEG or WebP uploaded in the studio (validated, re-encoded, metadata stripped, served from `/media/covers/<id>.<ext>`), or an https URL, never both. SVG isn't accepted. Without a logo, pages show the sponsor's name.
+**Logos** follow the event cover rules: PNG, JPEG or WebP uploaded in the studio (validated, re-encoded, metadata stripped, served from `/media/covers/<id>.<ext>`), or an https URL, never both. Logos may also be **SVG**. An uploaded SVG is parsed and rebuilt against an allowlist (`webinars/svg.py`): DOCTYPEs and entities are refused, and scripts, event handlers, `foreignObject`, embedded images, links, animation and every non-local reference (`href`, `url(...)`, `@import`) are removed. It needs a `viewBox` or a width and height. It is served as `image/svg+xml` with `nosniff` and `CSP: default-src 'none'; style-src 'unsafe-inline'; sandbox`. Many email clients don't show SVG, so if your own email templates use `logo.url` from webhooks or the API, upload a PNG there. Without a logo, pages show the sponsor's name.
 
 **Private fields.** The contact name, contact email, notes, agreed price and the lead-sharing flag never appear in the public API, webhooks or emails. Read-only (`config_read`) management keys get the contact fields and notes as `null`.
 
