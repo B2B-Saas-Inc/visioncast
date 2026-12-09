@@ -154,6 +154,9 @@ EVENT_FIELDS = {
     "thankYouMessage": ("thank_you_message", "str"),
     "registerLabel": ("register_label", "str"),
     "confirmLabel": ("confirm_label", "str"),
+    "shareUrl": ("share_url", "str"),
+    "shareLabel": ("share_label", "str"),
+    "shareMessage": ("share_message", "str"),
 }
 EVENT_REQUIRED_ON_CREATE = ("internalName", "slug", "publicTitle", "formVersion")
 
@@ -606,6 +609,9 @@ def _event_form_data(event):
         "thank_you_message": event.thank_you_message,
         "register_label": event.register_label,
         "confirm_label": event.confirm_label,
+        "share_url": event.share_url,
+        "share_label": event.share_label,
+        "share_message": event.share_message,
     }
 
 

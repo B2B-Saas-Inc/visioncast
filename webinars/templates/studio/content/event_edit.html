@@ -141,6 +141,18 @@
       </div>
     </details>
 
+    <details class="disclosure" id="confirmation-share"{% if errors.share_url or errors.share_label or errors.share_message or values.share_url %} open{% endif %}>
+      <summary>Confirmation email share button <span class="small muted">(optional, e.g. a giveaway referral page)</span></summary>
+      <div class="panel-body">
+        <p class="small muted">When set, the registration confirmation email shows a button to this page, so registrants can get their personal share link. Leave the link blank to leave the block out.</p>
+        {% include "studio/content/_field.html" with name="share_url" label="Share link" kind="url" value=values.share_url error=errors.share_url readonly=readonly optional=True help="https, on one of the site hosts allowed for thank-you redirects." %}
+        <div class="grid-2" style="margin-top:var(--s-4)">
+          {% include "studio/content/_field.html" with name="share_label" label="Share button text" value=values.share_label error=errors.share_label readonly=readonly optional=True maxlength=60 placeholder=default_share_label help="Leave blank to use “Get your share link”." %}
+          {% include "studio/content/_field.html" with name="share_message" label="Share message" value=values.share_message error=errors.share_message readonly=readonly optional=True maxlength=200 help="One line above the button, e.g. “Share your link for extra entries in the giveaway.”" %}
+        </div>
+      </div>
+    </details>
+
     {% if can_change %}
       <div class="sticky-actions form-actions">
         <button class="btn btn-primary btn-lg" type="submit">Save changes</button>

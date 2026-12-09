@@ -578,6 +578,24 @@ class EventForm(forms.ModelForm):
     def clean_confirm_label(self):
         return self._clean_label("confirm_label")
 
+    def clean_share_label(self):
+        return self._clean_label("share_label")
+
+    def clean_share_url(self):
+        from webinars.validation import validate_share_url
+
+        value = (self.cleaned_data.get("share_url") or "").strip()
+        if value:
+            validate_share_url(value)
+        return value
+
+    def clean_share_message(self):
+        from webinars.validation import validate_share_message
+
+        value = (self.cleaned_data.get("share_message") or "").strip()
+        validate_share_message(value)
+        return value
+
     def clean_learning_outcomes(self):
         value = self.cleaned_data.get("learning_outcomes")
         if value in (None, ""):
@@ -638,6 +656,9 @@ def event_snapshot(event):
         "thankYouMessage": event.thank_you_message,
         "registerLabel": event.register_label,
         "confirmLabel": event.confirm_label,
+        "shareUrl": event.share_url,
+        "shareLabel": event.share_label,
+        "shareMessage": event.share_message,
     }
 
 
@@ -657,6 +678,7 @@ class EventAdmin(admin.ModelAdmin):
         ("People and topics", {"fields": ("hosts", "topics")}),
         ("Registration button", {"fields": ("register_label", "confirm_label")}),
         ("Thank-you", {"fields": ("thank_you_mode", "thank_you_message", "thank_you_url")}),
+        ("Confirmation email share button", {"fields": ("share_url", "share_label", "share_message")}),
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
     )
 

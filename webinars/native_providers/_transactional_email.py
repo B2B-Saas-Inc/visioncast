@@ -1,8 +1,14 @@
 """Shared rendering for transactional attendee email destinations (Resend, Amazon SES).
 
 One message per outbox delivery, rendered from built-in plain-text templates (or the operator's
-overrides) with a strict placeholder allowlist. The HTML part is generated from the text
-(paragraphs, line breaks and auto-linked https URLs); operators never supply HTML.
+overrides) with a strict placeholder allowlist. Operators never supply HTML.
+
+HTML part: the registration confirmation with its built-in body gets the designed layout
+(``webinars/email_layout.py``: sponsor logos under "Presented by", the event image and title,
+and a button with an icon for every link: join, calendar (Google, Outlook, ICS), the event's
+optional share page, event details and the sponsors). Every other message, and a confirmation
+whose body the operator overrides, gets HTML generated from the text (paragraphs, line breaks
+and auto-linked https URLs). The plain-text part always carries the same links as the HTML.
 
 Link rules (``join_link``): the managed room URL when the occurrence's waiting room is on
 (``outbox.occurrence_links`` then never includes a provider link, whatever the destination
@@ -25,7 +31,8 @@ from django.core.exceptions import ValidationError
 
 from webinars import native_integrations as ni
 from webinars.email_html import _URL_IN_TEXT, to_html_fragment  # noqa: F401 (re-exported for providers)
-from webinars.sponsors import email_line
+from webinars import email_layout
+from webinars.sponsors import email_line, email_presented_by, email_sponsors
 from webinars.validation import validate_public_https_url
 
 EVENT_TYPES = (
@@ -73,20 +80,31 @@ PLACEHOLDERS = (
     "event_url",
     # "Brought to you by" lines for sponsors placed in emails; empty when there are none.
     "sponsors",
+    # "Presented by <names>" (one line) for the same sponsors; empty when there are none.
+    "presented_by",
+    # Web calendar links (Google, Outlook), one per line; empty once the session can't be added.
+    "calendar_options",
+    # The event's share page (``event.share``): its message and "<label>: <url>"; empty when unset.
+    "share",
 )
 # ``recording_link`` exists only for the recording message; elsewhere it is a validation error.
 RECORDING_ONLY = frozenset({"recording_link"})
 # Placeholders that can span lines: bodies only.
-MULTILINE = frozenset({"sponsors"})
+MULTILINE = frozenset({"sponsors", "calendar_options", "share"})
 
 TEMPLATES = {
+    # Kept in step with ``email_layout.fragment``: same sections, same order, same links.
     "registration_created": (
         "You're registered: {event_title}",
+        "{presented_by}\n\n"
         "Hi {first_name},\n\n"
         "You're registered for {event_title}.\n\n"
         "When: {starts_at_local} ({timezone}).\n\n"
-        "Join link: {join_link}\n\n"
-        "Add it to your calendar: {calendar_link}\n\n"
+        "Join the session: {join_link}\n\n"
+        "Add to your calendar:\n"
+        "{calendar_options}"
+        "Apple / iCal (.ics): {calendar_link}\n\n"
+        "{share}\n\n"
         "Event details: {event_url}\n\n"
         "{sponsors}",
     ),
@@ -374,6 +392,109 @@ def join_link(occ, public_event_url):
     return _public_url(occ.get(MANAGED_ROOM_KEY)) or _public_url(occ.get("joinUrl")) or public_event_url
 
 
+def _no_svg(url):
+    """``url`` unless its path is an SVG file, which many email clients don't render."""
+    from urllib.parse import urlsplit
+
+    return None if not url or urlsplit(url).path.lower().endswith(".svg") else url
+
+
+def web_calendar_links(event, occ, join):
+    """Google and Outlook "add event" links from the payload, as ``calendar_links`` builds them
+    for public pages: only for a scheduled session that hasn't ended, with the managed room URL
+    (never a provider link) as the location. ``{}`` otherwise."""
+    from webinars import calendar_links as cl
+    from webinars.outbox import MANAGED_ROOM_KEY
+
+    start, end = _parse_iso(occ.get("startsAt")), _parse_iso(occ.get("endsAt"))
+    if occ.get("status", "scheduled") != "scheduled" or start is None or end is None or end <= start:
+        return {}
+    if end <= datetime.datetime.now(datetime.timezone.utc):
+        return {}
+    room = _public_url(occ.get(MANAGED_ROOM_KEY))
+    tz = occ.get("timezone") if isinstance(occ.get("timezone"), str) else ""
+    session = SimpleNamespace(starts_at=start, ends_at=end, timezone=tz)
+    title = _clean_text(event.get("title"), cl.MAX_TITLE_LENGTH) or "Webinar"
+    summary = event.get("summary") if isinstance(event.get("summary"), str) else ""
+    details = cl.event_details(SimpleNamespace(summary=summary), event_url(event), room)
+    links = {
+        "google": cl.google_url(session, title, details, room),
+        "outlook": cl._outlook_url(cl.OUTLOOK_URL, session, title, details, room),
+    }
+    return {k: v for k, v in links.items() if _public_url(v)}
+
+
+def share_block(event):
+    """``{"url", "label", "message"}`` from ``event.share`` when its URL is a public https URL."""
+    from webinars.models import DEFAULT_SHARE_LABEL
+
+    share = event.get("share") if isinstance(event.get("share"), dict) else {}
+    url = _public_url(share.get("url"))
+    if not url:
+        return None
+    return {
+        "url": url,
+        "label": _clean_text(share.get("label"), 60) or DEFAULT_SHARE_LABEL,
+        "message": _clean_text(share.get("message"), 200),
+    }
+
+
+def _share_text(share):
+    if not share:
+        return ""
+    line = f"{share['label']}: {share['url']}"
+    return f"{share['message']}\n{line}" if share["message"] else line
+
+
+def _email_logo(item):
+    """A sponsor logo an email client can show: https, raster, scaled to the layout's height."""
+    if not isinstance(item, dict):
+        return None
+    url = _no_svg(_public_url(item.get("url")))
+    if not url:
+        return None
+    width, height = item.get("width"), item.get("height")
+    logo = {"url": url, "width": None, "height": email_layout.LOGO_HEIGHT}
+    if isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0:
+        scaled = round(width * email_layout.LOGO_HEIGHT / height)
+        if scaled > email_layout.LOGO_MAX_WIDTH:
+            logo.update(width=email_layout.LOGO_MAX_WIDTH, height=max(1, round(height * email_layout.LOGO_MAX_WIDTH / width)))
+        else:
+            logo["width"] = max(1, scaled)
+    return logo
+
+
+def confirmation_context(values, body):
+    """Everything ``email_layout`` shows, from the placeholder values and the payload."""
+    event = body.get("event") if isinstance(body.get("event"), dict) else {}
+    occ = event.get("occurrence") if isinstance(event.get("occurrence"), dict) else {}
+    sponsors = []
+    for sponsor in email_sponsors(event.get("sponsors"))[:6]:
+        logo = _email_logo(sponsor["logo"])
+        sponsors.append({
+            **sponsor,
+            "href": _public_url(sponsor["href"]),
+            "logo": logo,
+            "logoDark": _email_logo(sponsor["logoDark"]) if logo else None,
+        })
+    image = _no_svg(_public_url(event.get("heroImageUrl"))) or _no_svg(_public_url(event.get("cardImageUrl")))
+    calendar = {"ics": values["calendar_link"], **web_calendar_links(event, occ, values["join_link"])}
+    return {
+        "title": values["event_title"],
+        "first_name": values["first_name"],
+        "when": values["starts_at_local"],
+        "timezone": values["timezone"],
+        "duration": values["duration_minutes"],
+        "preheader": f"You're registered for {values['event_title']}: {values['starts_at_local']}.",
+        "image": image,
+        "join_url": values["join_link"],
+        "event_url": values["event_url"],
+        "calendar": calendar,
+        "share": share_block(event),
+        "sponsors": sponsors,
+    }
+
+
 def recipient(facts, body):
     identity = body.get("identity") if isinstance(body.get("identity"), dict) else {}
     for candidate in (facts["email"], identity.get("email")):
@@ -397,7 +518,14 @@ def values_for(key, facts, event_type, body):
         "calendar_link": calendar_url(occ) or public,
         "event_url": public,
         "sponsors": email_line(event.get("sponsors")),
+        "presented_by": email_presented_by(event.get("sponsors")),
+        "share": _share_text(share_block(event)),
     }
+    web = web_calendar_links(event, occ, values["join_link"])
+    # Each line ends with a newline, so the template can put the ICS line straight after it.
+    values["calendar_options"] = "".join(
+        f"{label}: {web[k]}\n" for k, label in (("google", "Google Calendar"), ("outlook", "Outlook")) if web.get(k)
+    )
     if key == "recording_published":
         link = _public_url(occ.get("recordingUrl"))
         if not link:
@@ -432,8 +560,14 @@ def render(cfg, facts, event_type, body):
         subject = _clean_text(f"{prefix} {subject}", 998)
     # An empty placeholder (no sponsors) must not leave a run of blank lines or a trailing gap.
     text = re.sub(r"\n{3,}", "\n\n", body_template.format(**values)).strip()
-    rendered = {"key": key, "to": to, "subject": subject, "text": text, "html": to_html(text)}
-    if len((subject + text + rendered["html"]).encode("utf-8")) > MAX_MESSAGE_BYTES:
+    rendered = {"key": key, "to": to, "subject": subject, "text": text, "html": None, "fragment": None}
+    if key == "registration_created" and body_template == TEMPLATES[key][1]:
+        ctx = confirmation_context(values, body)
+        rendered["fragment"] = email_layout.fragment(ctx)
+        rendered["html"] = email_layout.document(ctx)
+    else:
+        rendered["html"] = to_html(text)
+    if len((subject + text + rendered["html"] + (rendered["fragment"] or "")).encode("utf-8")) > MAX_MESSAGE_BYTES:
         raise ni._Stop(ni.Outcome("dead", "send: payload_too_large"))
     return rendered
 

@@ -72,6 +72,9 @@ def event_form_data(event):
         "thank_you_message": event.thank_you_message,
         "register_label": event.register_label,
         "confirm_label": event.confirm_label,
+        "share_url": event.share_url,
+        "share_label": event.share_label,
+        "share_message": event.share_message,
     }
 
 

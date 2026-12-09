@@ -70,8 +70,9 @@ def plan(cfg, secrets, facts, event_type, body):
         "message_data": {
             "subject": message["subject"],
             "text": message["text"],
-            # Paragraphs only: the PostHog template supplies the page, the brand and the footer.
-            "html": tx.to_html_fragment(message["text"], SPACED_PARAGRAPH),
+            # Content only: the PostHog template supplies the page, the brand and the footer. The
+            # designed block when there is one (the confirmation), else paragraphs of the text.
+            "html": message["fragment"] or tx.to_html_fragment(message["text"], SPACED_PARAGRAPH),
             "event_type": event_type,
             "message": message["key"],
             "delivery_id": delivery_id,

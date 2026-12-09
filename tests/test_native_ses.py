@@ -477,7 +477,7 @@ def test_e2e_delivered_signed_and_never_logged(occurrence, transport, caplog):
 def test_e2e_private_link_only_with_include_private_links(occurrence, transport):
     msg, _ = _claimed(occurrence, SES, include_private_links=True)
     _deliver(msg)
-    assert f"Join link: {JOIN_URL}" in json.loads(transport.calls[0]["data"])["Content"]["Simple"]["Body"]["Text"]["Data"]
+    assert f"Join the session: {JOIN_URL}" in json.loads(transport.calls[0]["data"])["Content"]["Simple"]["Body"]["Text"]["Data"]
 
 
 def test_e2e_managed_room_link_replaces_provider_link(occurrence, transport):
@@ -487,7 +487,7 @@ def test_e2e_managed_room_link_replaces_provider_link(occurrence, transport):
     msg, _ = _claimed(occurrence, SES, include_private_links=True)
     _deliver(msg)
     text = json.loads(transport.calls[0]["data"])["Content"]["Simple"]["Body"]["Text"]["Data"]
-    assert "Join link: https://webinars.example.com/w/ROOMCODE1234/" in text and JOIN_URL not in text
+    assert "Join the session: https://webinars.example.com/w/ROOMCODE1234/" in text and JOIN_URL not in text
 
 
 @pytest.mark.parametrize("status,expected", [(503, S.PENDING), (429, S.PENDING), (400, S.DEAD), (403, S.DEAD)])

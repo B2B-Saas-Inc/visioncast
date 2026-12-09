@@ -125,6 +125,7 @@ class CoverImage(models.Model):
 
 DEFAULT_REGISTER_LABEL = "Register"
 DEFAULT_CONFIRM_LABEL = "Confirm my RSVP"
+DEFAULT_SHARE_LABEL = "Get your share link"
 
 
 class Event(TimestampedModel):
@@ -168,6 +169,12 @@ class Event(TimestampedModel):
         max_length=60, blank=True,
         help_text=f"Shown when a recognised visitor has nothing left to fill in. Blank uses “{DEFAULT_CONFIRM_LABEL}”.",
     )
+    # Optional share page shown in the registration confirmation email (a "share" button), e.g. a
+    # giveaway page where registrants get a personal referral link. Blank: no share block. The host
+    # must be on ``THANK_YOU_REDIRECT_HOSTS``, like the thank-you redirect (validation.validate_share_url).
+    share_url = models.URLField(max_length=1000, blank=True)
+    share_label = models.CharField(max_length=60, blank=True, help_text=f"Blank uses “{DEFAULT_SHARE_LABEL}”.")
+    share_message = models.CharField(max_length=200, blank=True, help_text="One line shown above the share button.")
     revision = models.PositiveIntegerField(default=1)
     # Event-level ticket price (webinars/payments.py). Null = free (the default); an
     # occurrence may override. Integer minor units (e.g. cents) + ISO 4217 lower-case.
@@ -206,6 +213,13 @@ class Event(TimestampedModel):
         return self.card_image_url
 
     @property
+    def share(self):
+        """The confirmation email's share block, or None when no share URL is set."""
+        if not self.share_url:
+            return None
+        return {"url": self.share_url, "label": self.share_label or DEFAULT_SHARE_LABEL, "message": self.share_message}
+
+    @property
     def cta(self):
         return {
             "register": self.register_label or DEFAULT_REGISTER_LABEL,
@@ -219,6 +233,13 @@ class Event(TimestampedModel):
             if not self.thank_you_url:
                 raise ValidationError({"thank_you_url": "Redirect mode requires a URL."})
             validate_thank_you_url(self.thank_you_url)
+        if self.share_url:
+            from webinars.validation import validate_share_url
+
+            try:
+                validate_share_url(self.share_url)
+            except ValidationError as exc:
+                raise ValidationError({"share_url": exc.messages}) from None
 
 
 class EventRevision(models.Model):
