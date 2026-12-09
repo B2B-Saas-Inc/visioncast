@@ -1,11 +1,8 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/visioncast-logo-dark.svg">
-    <img src="docs/brand/visioncast-logo.svg" alt="VisionCast" height="56">
-  </picture>
-</h1>
+# VisionCast
 
-**The open-source headless CMS for webinars.** Your event pages and registration form live on your own website. Your registrations go straight to the tools you already use. Your video stays in Zoom, Riverside, StreamYard, Wistia or Sequel, or runs on your own server with the optional live add-on.
+[![VisionCast: Put webinars on your site. A mint ticket shows GrowthCast’s Agents at the Wheel event.](docs/brand/social-preview-1280x640.png)](https://growthcast.app/events)
+
+**The open-source headless CMS for virtual events.** Build event pages and registration forms with your own components. Choose the video platform for each session and send registrations to your CRM and analytics tools.
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/B2B-Saas-Inc/visioncast?include_prereleases&label=release)](https://github.com/B2B-Saas-Inc/visioncast/releases)

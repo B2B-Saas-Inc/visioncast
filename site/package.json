@@ -2,7 +2,7 @@
   "name": "visioncast-demo-site",
   "version": "0.1.0",
   "private": true,
-  "description": "Visioncast public demo: Next.js front end for the webinar platform's public API and same-origin registration proxy.",
+  "description": "VisionCast reference site: event pages and registration forms built with the public API of the open-source headless CMS for virtual events.",
   "license": "Apache-2.0",
   "engines": {
     "node": "24.x"
