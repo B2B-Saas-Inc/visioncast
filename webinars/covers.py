@@ -1,12 +1,13 @@
 """Uploaded event cover images: validation, re-encoding and the public response.
 
-Only PNG, JPEG and WebP rasters are accepted, identified by their magic bytes *and*
-a full Pillow decode (SVG, GIF, HTML and polyglots are rejected). Every accepted
+Only PNG, JPEG and WebP rasters are accepted for covers, identified by their magic
+bytes *and* a full Pillow decode (SVG, GIF, HTML and polyglots are rejected). Every accepted
 image is decoded and re-encoded from pixels only, which drops EXIF/XMP/ICC/text
 chunks (GPS, camera and author metadata) and any trailing payload. Bytes are
 stored in the database (``CoverImage``), so no media volume or writable
-filesystem is needed in the read-only web container; ids are random UUIDs and the
-serving view never touches file paths.
+filesystem is needed in the read-only web container. Sponsor logos may also be
+SVG (``create_cover(..., allow_svg=True)``), sanitized by ``webinars.svg``. Ids are
+random UUIDs and the serving view never touches file paths.
 
 Size ceilings (marketing covers, not photo archives): ``MAX_UPLOAD_BYTES`` raw
 upload, ``MAX_DIMENSION`` per side, ``MAX_PIXELS`` total, ``MAX_STORED_BYTES``
@@ -132,12 +133,24 @@ def process(data):
     return FORMATS[fmt], encoded, width, height
 
 
-def create_cover(upload, *, user=None):
+def create_cover(upload, *, user=None, allow_svg=False):
     """Validate ``upload`` and save a ``CoverImage``. Call inside the same transaction
-    as the event save so a failed save leaves no orphan row."""
+    as the event save so a failed save leaves no orphan row.
+
+    ``allow_svg``: also accept an SVG, sanitized by ``webinars.svg`` (sponsor logos).
+    Event covers and cards stay raster-only because social previews, feeds and email
+    clients don't show SVG."""
+    from webinars import svg
     from webinars.models import CoverImage
 
-    content_type, encoded, width, height = process(read_upload(upload))
+    data = read_upload(upload)
+    if allow_svg and _sniff(data[:16]) is None and svg.looks_like_svg(data):
+        encoded, width, height = svg.sanitize(data)
+        content_type = "image/svg+xml"
+    elif allow_svg and _sniff(data[:16]) is None:
+        raise ValidationError("Upload a PNG, JPEG, WebP or SVG image.")
+    else:
+        content_type, encoded, width, height = process(data)
     return CoverImage.objects.create(
         content_type=content_type,
         data=encoded,
@@ -168,7 +181,9 @@ def cover_response(request, pk, ext):
     response["ETag"] = etag
     response["Cache-Control"] = "public, max-age=31536000, immutable"
     response["X-Content-Type-Options"] = "nosniff"
-    response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    # SVG logos keep their inline styles; scripts are stripped on upload and blocked here.
+    style = " style-src 'unsafe-inline';" if cover.content_type == "image/svg+xml" else ""
+    response["Content-Security-Policy"] = f"default-src 'none';{style} sandbox"
     response["Content-Disposition"] = f'inline; filename="cover.{ext}"'
     response["Cross-Origin-Resource-Policy"] = "cross-origin"
     return response
