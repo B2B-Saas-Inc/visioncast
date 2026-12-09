@@ -1129,6 +1129,10 @@ class Sponsor(TimestampedModel):
     )
     logo_dark_image_url = models.URLField(max_length=1000, blank=True)
     logo_alt = models.CharField(max_length=160, blank=True, help_text="Blank uses “<name> logo”.")
+    # The Stripe customer billed for this sponsor (webinars/sponsor_billing.py), per account mode:
+    # a test-mode customer doesn't exist in live mode.
+    stripe_customer_id = models.CharField(max_length=255, blank=True)
+    stripe_customer_mode = models.CharField(max_length=8, blank=True)
     contact_name = models.CharField(max_length=160, blank=True)
     contact_email = models.EmailField(max_length=254, blank=True)
     notes = models.TextField(blank=True)
@@ -1213,6 +1217,72 @@ class SponsorClick(models.Model):
     event_sponsor = models.ForeignKey(EventSponsor, on_delete=models.CASCADE, related_name="clicks")
     placement = models.CharField(max_length=16, blank=True)
     clicked_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+
+class SponsorInvoice(TimestampedModel):
+    """One Stripe invoice to a sponsor for one event (webinars/sponsor_billing.py, docs/sponsors.md).
+
+    Sent from the install's own Stripe account with ``collection_method=send_invoice``: Stripe emails
+    the sponsor a hosted invoice page where they pay by card or bank transfer. Several invoices per
+    sponsor on an event cover deposits and installments. Paid, void and uncollectible come only from
+    signed Stripe webhooks; refunds happen in Stripe and are recorded here by staff.
+    """
+
+    class Kind(models.TextChoices):
+        FULL = "full", "Full amount"
+        DEPOSIT = "deposit", "Deposit"
+        INSTALLMENT = "installment", "Installment"
+        BALANCE = "balance", "Balance"
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Not sent"
+        SENDING = "sending", "Sending"
+        FAILED = "failed", "Failed to send"
+        NEEDS_RECONCILIATION = "needs_reconciliation", "Check in Stripe"
+        OPEN = "open", "Sent, unpaid"
+        PAID = "paid", "Paid"
+        VOID = "void", "Void"
+        UNCOLLECTIBLE = "uncollectible", "Uncollectible"
+        REFUNDED = "refunded", "Refunded"
+
+    # Count toward what's been billed: everything not voided, written off or refunded, so deposits and
+    # installments (sent or not yet) can't add up to more than the agreed price.
+    BILLED = (Status.DRAFT, Status.SENDING, Status.FAILED, Status.NEEDS_RECONCILIATION, Status.OPEN, Status.PAID)
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    event_sponsor = models.ForeignKey(EventSponsor, on_delete=models.PROTECT, related_name="invoices")
+    account = models.ForeignKey(PaymentAccount, on_delete=models.PROTECT, related_name="sponsor_invoices")
+    mode = models.CharField(max_length=8, choices=PaymentAccount.Mode.choices)
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.FULL)
+    description = models.CharField(max_length=200)
+    amount_minor = models.PositiveIntegerField()
+    currency = models.CharField(max_length=3)
+    days_until_due = models.PositiveSmallIntegerField(default=30)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.DRAFT, db_index=True)
+    # Bumped by a staff retry after a definitive failure, so Stripe sees new idempotency keys.
+    attempt = models.PositiveSmallIntegerField(default=1)
+    stripe_customer_id = models.CharField(max_length=255, blank=True)
+    stripe_invoice_id = models.CharField(max_length=255, unique=True, null=True, blank=True)
+    stripe_invoice_item_id = models.CharField(max_length=255, blank=True)
+    number = models.CharField(max_length=64, blank=True)
+    hosted_invoice_url = models.URLField(max_length=2000, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"Invoice {self.number or self.pk} for {self.event_sponsor_id}"
+
+    @property
+    def amount_display(self):
+        from webinars.payments import format_amount
+
+        return format_amount(self.amount_minor, self.currency)
 
 
 class AuditLog(models.Model):

@@ -128,7 +128,7 @@ Covered by `tests/test_paid_room_flow.py` (server only; Stripe and mail mocked).
 - **Refunds started in Stripe:** a full `charge.refunded` for a fulfilled order records the refund. The order becomes `refunded`, and its registration is cancelled unless another fulfilled order pays for it.
   - Partial refunds are only audited; staff decide.
 - **Disputes:** `charge.dispute.created` flags a fulfilled order `refund_required`, which stops waiting-room admission.
-- **Webhook events to enable in Stripe:** `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `charge.refunded` and `charge.dispute.created`.
+- **Webhook events to enable in Stripe:** `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `charge.refunded` and `charge.dispute.created`. If you bill sponsors ([sponsors.md](sponsors.md#billing)), also `invoice.paid`, `invoice.voided` and `invoice.marked_uncollectible`.
 - **Cancelling a session:** flags its fulfilled orders `refund_required`. No money moves.
   - The worker sweep also closes open checkouts of a cancelled session without waiting for the hold to expire. An open Stripe session is expired with `POST .../expire`, and the seat is released on the expired event or the next GET. A hold that was never sent is released at once.
 - **Refund matching for mismatched amounts:** when the session is ours (id, reference, metadata, mode and account all match) and only the amount or currency differs, the payment intent is recorded, so a later `charge.refunded` moves the order to `refunded`. A foreign session never links its intent.

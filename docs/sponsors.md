@@ -2,7 +2,7 @@
 
 Put one or more sponsors on an event. Sponsors are saved once in a library and reused on any event. Each event shows its sponsors through the public API, the hosted waiting room and the attendee emails, and every sponsor link is a tracked link that counts clicks and adds UTM parameters.
 
-This page covers the first release (library, tiers, sponsors on events, placements, logos, tracked links). Billing through Stripe invoices, analytics reports with CSV export, attendee consent for lead sharing, a sponsor report link, deliverables tracking and the live add-on's lobby and live room come in later releases.
+This page covers the library, tiers, sponsors on events, placements, logos, tracked links and billing through Stripe invoices. Analytics reports with CSV export, attendee consent for lead sharing, a sponsor report link, deliverables tracking and the live add-on's lobby and live room come in later releases.
 
 ## Concepts
 
@@ -82,6 +82,56 @@ All need `content_write`; `GET` also accepts `config_read` (without contact fiel
 
 Prices are integer minor units in one of the ticket currencies (`payments.CURRENCIES`), between 50 and 99,999,999. Logo uploads happen in the studio only.
 
+## Billing
+
+Sponsors are billed with **Stripe invoices from the install's own Stripe account**, the one set up under **Payments** ([tickets.md](tickets.md#stripe-account)). There's no Stripe Connect and no platform fee: one install serves one organisation (`webinars/sponsor_billing.py`).
+
+**What happens when you send an invoice.** VisionCast makes five idempotent Stripe calls:
+
+1. It creates a customer for the sponsor, with the sponsor's name and contact email. The customer is reused for later invoices in the same mode.
+2. It creates an invoice with `collection_method=send_invoice`, `auto_advance=false`, `pending_invoice_items_behavior=exclude` and our ids in `metadata`.
+3. It adds one invoice item.
+4. It finalizes the invoice.
+5. It sends it.
+
+Stripe then emails the sponsor's contact a hosted invoice page, where they pay with whatever methods your Stripe account offers, such as card or bank transfer.
+
+**Deposits and installments.** Each one is its own invoice, typed as full, deposit, installment or balance. The amount defaults to what's left of the agreed price. Invoices that aren't void, uncollectible or refunded can't add up to more than the agreed price, and they use its currency.
+
+**Statuses.**
+
+| Status | Meaning |
+|---|---|
+| `draft` | Recorded, not sent yet. |
+| `sending` | A send is running. |
+| `failed` | Stripe refused a step. Fix the cause, such as a bad email, then Retry. A retry after a failure uses new idempotency keys. |
+| `needs_reconciliation` | Stripe didn't answer clearly (timeout, 5xx, 409, 429). Retry replays the same keys, so Stripe never creates a second invoice. |
+| `open` | Sent, unpaid. |
+| `paid` | Set only by a signed `invoice.paid` webhook. The webhook must match our invoice id, the Stripe invoice id, the mode, the currency and at least the full amount. |
+| `void` | Voided here, or by a signed `invoice.voided` webhook. |
+| `uncollectible` | Set by a signed `invoice.marked_uncollectible` webhook. |
+| `refunded` | Staff recorded a refund or credit note made in Stripe. No money moves from VisionCast. |
+
+**Voiding.** Voiding an invoice that was never sent closes it here. Voiding a sent one voids it in Stripe too. An invoice whose create call had an unknown outcome must be retried before it can be voided, so VisionCast learns whether Stripe holds it.
+
+**Cancelled events.** Nothing changes automatically. Void the open invoices, and refund paid ones in Stripe, then record the refunds here.
+
+**Records stay.** A sponsor with invoices can't be removed from its event, and an event with sponsor invoices can't be deleted.
+
+**Operator setup.** Stripe must be configured and enabled under Payments, with `api.stripe.com` on `WEBHOOK_HOST_ALLOWLIST`. The sponsor needs a contact email. In Stripe, add `invoice.paid`, `invoice.voided` and `invoice.marked_uncollectible` to the webhook endpoint's events.
+
+**Who can bill.** In the studio, Administrators and superusers create, send, retry, void and mark invoices refunded, from the **Billing** panel on a sponsor's page for the event. Editors and Analysts see the invoices only. Over the API, every billing call needs `payments_admin`:
+
+| Method | Path | Body / notes |
+|---|---|---|
+| GET | `/api/v1/manage/event-sponsors/<id>/invoices` | Invoices, plus a summary of the agreed, billed, paid and remaining amounts. |
+| POST | `/api/v1/manage/event-sponsors/<id>/invoices` | `amountMinor`, `currency`, `kind`, `description`, `daysUntilDue` (1–365), `send` (default true). Returns 503 `payments_unavailable` without Stripe. |
+| POST | `/api/v1/manage/sponsor-invoices/<id>/send` | `{"confirm": true}`. Retries a draft, failed or unclear invoice. |
+| POST | `/api/v1/manage/sponsor-invoices/<id>/void` | `{"confirm": true}` |
+| POST | `/api/v1/manage/sponsor-invoices/<id>/mark-refunded` | `{"confirm": true}`. Bookkeeping only. |
+
+Stripe calls are mocked in the tests. Like the paid ticket flow (R12 in [remaining-gaps.md](remaining-gaps.md)), invoicing has not been run against a Stripe test account yet.
+
 ## Audit
 
-`sponsor.saved`, `sponsor.deleted`, `sponsor_tier.saved`, `sponsor_tier.deleted`, `event_sponsor.added`, `event_sponsor.saved`, `event_sponsor.removed`. No contact details are logged.
+`sponsor.saved`, `sponsor.deleted`, `sponsor_tier.saved`, `sponsor_tier.deleted`, `event_sponsor.added`, `event_sponsor.saved`, `event_sponsor.removed`, `sponsor_invoice.created`, `.sent`, `.send_failed`, `.paid`, `.voided`, `.uncollectible`, `.refunded`. No contact details are logged.

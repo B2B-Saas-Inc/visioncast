@@ -25,6 +25,62 @@
         {% if click_url %}<p class="small muted">Tracked link: <code>{{ click_url }}</code></p>{% else %}<p class="help">Add a website or a link for this event to track clicks.</p>{% endif %}
       </div>
     </section>
+    {% if show_billing %}
+    <section class="panel" aria-labelledby="billing-title">
+      <div class="panel-head"><h2 id="billing-title">Billing</h2></div>
+      <div class="panel-body stack">
+        <p class="small">Agreed: <strong>{{ billing.agreedMinor|default:"not set" }}</strong> · Billed: {{ billing.billedMinor }} · Paid: {{ billing.paidMinor }}{% if billing.remainingMinor %} · Left to bill: {{ billing.remainingMinor }}{% endif %}</p>
+        {% if invoices %}
+          <ul class="list-rows">
+            {% for inv in invoices %}
+              <li>
+                <div class="grow">
+                  <strong>{{ inv.get_kind_display }}</strong> {% if inv.number %}<span class="small muted">{{ inv.number }}</span>{% endif %}
+                  <p class="small muted" style="margin:0">{{ inv.amount_display }} · {{ inv.get_status_display }}{% if inv.mode == "test" %} · test mode{% endif %}{% if inv.last_error %} · {{ inv.last_error }}{% endif %}</p>
+                  {% if inv.hosted_invoice_url %}<p class="small" style="margin:0"><a href="{{ inv.hosted_invoice_url }}" target="_blank" rel="noopener">Open in Stripe's invoice page</a></p>{% endif %}
+                </div>
+                {% if can_bill %}
+                  {% if inv.status == "failed" or inv.status == "needs_reconciliation" or inv.status == "draft" %}
+                    <form method="post" action="{% url 'studio:sponsor-invoice-action' inv.pk 'retry' %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Retry</button></form>
+                  {% endif %}
+                  {% if inv.status == "open" or inv.status == "failed" or inv.status == "draft" or inv.status == "needs_reconciliation" %}
+                    <form method="post" action="{% url 'studio:sponsor-invoice-action' inv.pk 'void' %}" data-confirm="Void this invoice? The sponsor can no longer pay it.">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Void</button></form>
+                  {% endif %}
+                  {% if inv.status == "paid" %}
+                    <form method="post" action="{% url 'studio:sponsor-invoice-action' inv.pk 'refunded' %}" data-confirm="Record that you refunded or credited this invoice in Stripe? No money moves here.">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Refunded in Stripe</button></form>
+                  {% endif %}
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}<p class="help">No invoices yet.</p>{% endif %}
+        {% if can_bill %}
+          {% if billing_problems %}
+            <div class="callout callout-warn" role="status"><ul>{% for p in billing_problems %}<li>{{ p }}</li>{% endfor %}</ul></div>
+          {% elif not has_contact_email %}
+            <p class="callout callout-warn">Add a contact email on the <a href="{% url 'studio:sponsor-edit' es.sponsor.slug %}">sponsor's page</a>. Stripe sends the invoice there.</p>
+          {% else %}
+            <details class="disclosure"><summary>Send an invoice</summary>
+              <form method="post" action="{% url 'studio:sponsor-invoice-create' es.pk %}" novalidate data-confirm="Send this invoice to {{ es.sponsor.contact_email }} through Stripe?">
+                {% csrf_token %}
+                <div class="field"><label class="label" for="id_inv_kind">Type</label>
+                  <select class="select" id="id_inv_kind" name="kind">{% for code, label in invoice_kinds %}<option value="{{ code }}"{% if code == invoice_values.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+                <div class="grid-2">
+                  <div class="field"><label class="label" for="id_inv_amount">Amount</label><input class="input" id="id_inv_amount" name="amount" inputmode="decimal" value="{{ invoice_values.amount }}"></div>
+                  <div class="field"><label class="label" for="id_inv_currency">Currency</label>
+                    <select class="select" id="id_inv_currency" name="currency">{% for code, label in currencies %}<option value="{{ code }}"{% if code == invoice_values.currency %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+                </div>
+                {% include "studio/content/_field.html" with name="description" label="Line on the invoice" value=invoice_values.description prefix="id_inv_" maxlength=200 %}
+                <div class="field"><label class="label" for="id_inv_days">Days until due</label><input class="input" type="number" min="1" max="365" id="id_inv_days" name="days_until_due" value="{{ invoice_values.days_until_due }}"></div>
+                <p class="help">Stripe emails the invoice to {{ es.sponsor.contact_email }} from your Stripe account. Deposits and installments are separate invoices; together they can't exceed the agreed price.</p>
+                <div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Send invoice</button></div>
+              </form>
+            </details>
+          {% endif %}
+        {% endif %}
+      </div>
+    </section>
+    {% endif %}
     {% if can_remove %}
     <section class="panel" aria-labelledby="remove-title">
       <div class="panel-head"><h2 id="remove-title">Remove from event</h2></div>

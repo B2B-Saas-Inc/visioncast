@@ -758,6 +758,11 @@ def process_webhook(raw, signature_header, *, now=None):
             outcome, order = _on_expired(order_id, obj, account)
         elif event_type in ("charge.refunded", "charge.dispute.created"):
             outcome, order = _on_refund_or_dispute(event_type, obj, account)
+        elif event_type.startswith("invoice."):
+            from webinars import sponsor_billing  # lazy: sponsor billing imports this module
+
+            if event_type in sponsor_billing.INVOICE_EVENTS:
+                outcome = sponsor_billing.on_invoice_event(event_type, obj, account)
         record.outcome = outcome[:64]
         record.order = order
         record.save(update_fields=["outcome", "order"])

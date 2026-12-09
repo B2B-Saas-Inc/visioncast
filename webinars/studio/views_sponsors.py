@@ -10,9 +10,9 @@ from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 
-from webinars import covers, payments, sponsors
-from webinars.models import SPONSOR_PLACEMENTS, Event, EventSponsor, Sponsor, SponsorTier
-from webinars.studio.access import can, forbidden, render, studio_view
+from webinars import covers, payments, sponsor_billing, sponsors
+from webinars.models import SPONSOR_PLACEMENTS, Event, EventSponsor, Sponsor, SponsorInvoice, SponsorTier
+from webinars.studio.access import can, forbidden, is_hosting_admin, render, studio_view
 
 SPONSOR_TEXT_FIELDS = ("name", "slug", "tagline", "website_url", "logo_image_url", "logo_dark_image_url", "logo_alt",
                        "contact_name", "contact_email", "notes")
@@ -333,13 +333,117 @@ def event_sponsor_edit(request, pk):
         "clicks": counts.get(es.pk, 0),
         "clicks_by_placement": [(sponsors.PLACEMENT_LABELS.get(k, "Other"), n) for k, n in sorted(by_placement.items())],
         "click_url": sponsors.click_url(es),
+        **_billing_context(request, es),
     }, status=status)
+
+
+# ---------------------------------------------------------------------------
+# Billing (Administrators and superusers; webinars/sponsor_billing.py)
+# ---------------------------------------------------------------------------
+
+
+def _billing_context(request, es, values=None, errors=None):
+    user = request.user
+    if not user.has_perm("webinars.view_sponsorinvoice"):
+        return {"show_billing": False}
+    summary = sponsor_billing.summary(es)
+    currency = es.currency or ""
+    return {
+        "show_billing": True,
+        "can_bill": is_hosting_admin(user),
+        "billing_problems": sponsor_billing.billing_problems(),
+        "invoices": list(es.invoices.all()),
+        "billing": {k: payments.format_amount(v, currency) if (k.endswith("Minor") and v is not None and currency) else v
+                    for k, v in summary.items()},
+        "invoice_kinds": SponsorInvoice.Kind.choices,
+        "invoice_values": values or {
+            "amount": _major(summary["remainingMinor"], currency) if summary["remainingMinor"] else "",
+            "currency": currency, "kind": "full" if not summary["billedMinor"] else "balance",
+            "description": sponsor_billing.default_description(es), "days_until_due": 30,
+        },
+        "invoice_errors": errors or {},
+        "has_contact_email": bool(es.sponsor.contact_email),
+    }
+
+
+def _bill_guard(request):
+    if not is_hosting_admin(request.user):
+        return forbidden(request, "Only Administrators send and change sponsor invoices.")
+    return None
+
+
+@studio_view(perm="webinars.view_eventsponsor", methods=("POST",))
+def invoice_create(request, pk):
+    denied = _bill_guard(request)
+    if denied:
+        return denied
+    es = get_object_or_404(EventSponsor.objects.select_related("event", "sponsor", "tier"), pk=pk)
+    post = request.POST
+    currency = post.get("currency", "").strip().lower()
+    try:
+        days = int(post.get("days_until_due", "30"))
+    except ValueError:
+        days = 0
+    try:
+        amount = payments.parse_major_amount(post.get("amount", ""), currency) if post.get("amount", "").strip() else None
+        invoice = sponsor_billing.create_invoice(
+            es, amount_minor=amount, currency=currency, kind=post.get("kind", "full"),
+            description=post.get("description", ""), days_until_due=days, user=request.user)
+    except sponsor_billing.BillingUnavailable as exc:
+        messages.error(request, str(exc))
+        return redirect(reverse("studio:event-sponsor-edit", args=[es.pk]) + "#billing-title")
+    except ValidationError as exc:
+        for msgs in exc.message_dict.values():
+            for m in msgs:
+                messages.error(request, f"Invoice not created: {m}")
+        return redirect(reverse("studio:event-sponsor-edit", args=[es.pk]) + "#billing-title")
+    return _after_send(request, sponsor_billing.send_invoice(invoice, user=request.user))
+
+
+def _after_send(request, invoice):
+    if invoice.status == SponsorInvoice.Status.OPEN:
+        messages.success(request, f"Invoice {invoice.number or ''} sent through Stripe.".replace("  ", " "))
+    elif invoice.status == SponsorInvoice.Status.PAID:
+        messages.success(request, "Invoice paid.")
+    elif invoice.status == SponsorInvoice.Status.NEEDS_RECONCILIATION:
+        messages.warning(request, "Stripe didn't answer clearly. Press Retry in a minute: it can't create a second invoice.")
+    else:
+        messages.error(request, f"Stripe refused the invoice ({invoice.last_error}). Fix the details, then press Retry.")
+    return redirect(reverse("studio:event-sponsor-edit", args=[invoice.event_sponsor_id]) + "#billing-title")
+
+
+@studio_view(perm="webinars.view_eventsponsor", methods=("POST",))
+def invoice_action(request, pk, action):
+    denied = _bill_guard(request)
+    if denied:
+        return denied
+    invoice = get_object_or_404(SponsorInvoice, pk=pk)
+    try:
+        if action == "retry":
+            return _after_send(request, sponsor_billing.send_invoice(invoice, retry=True, user=request.user))
+        if action == "void":
+            sponsor_billing.void_invoice(invoice, user=request.user)
+            messages.success(request, "Invoice voided.")
+        elif action == "refunded":
+            sponsor_billing.mark_refunded(invoice, user=request.user)
+            messages.success(request, "Recorded as refunded.")
+        else:
+            return forbidden(request, "That action isn't available here.")
+    except sponsor_billing.BillingUnavailable as exc:
+        messages.error(request, str(exc))
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    return redirect(reverse("studio:event-sponsor-edit", args=[invoice.event_sponsor_id]) + "#billing-title")
 
 
 @studio_view(perm=("webinars.view_eventsponsor", "webinars.delete_eventsponsor"), methods=("POST",))
 def event_sponsor_delete(request, pk):
     es = get_object_or_404(EventSponsor.objects.select_related("event", "sponsor"), pk=pk)
     event_pk, name = es.event_id, es.sponsor.name
-    sponsors.detach(es, user=request.user)
+    try:
+        sponsors.detach(es, user=request.user)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return redirect("studio:event-sponsor-edit", pk=es.pk)
     messages.success(request, f"{name} removed from this event.")
     return redirect(reverse("studio:event-edit", args=[event_pk]) + "#sponsors-title")
