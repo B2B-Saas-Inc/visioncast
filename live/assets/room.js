@@ -496,8 +496,36 @@
 
   // ---- the audience's side
 
+  // Sponsors VisionCast placed in the lobby or the live room. Each placement's view is counted once
+  // per page load through VisionCast's beacon; clicks go through its tracked link.
+  var sponsorViews = {};
+  function paintSponsors(phase) {
+    var placement = phase === "live" ? "live_room" : phase === "not_live" ? "lobby" : "";
+    var list = ((info && info.sponsors) || []).filter(function (sp) { return placement && sp.placements.indexOf(placement) >= 0; });
+    var ul = $("sponsor-list");
+    ul.textContent = "";
+    show($("sponsor-strip"), list.length > 0);
+    list.forEach(function (sp) {
+      var dark = document.body.classList.contains("dark") && sp.logoDarkUrl;
+      var logo = dark ? sp.logoDarkUrl : sp.logoUrl;
+      var inner = logo ? h("img", { src: logo, alt: sp.alt || sp.name, loading: "lazy", referrerpolicy: "no-referrer" }) : h("span", { text: sp.name });
+      var item = sp.clickUrl
+        ? h("a", { href: sp.clickUrl + (sp.clickUrl.indexOf("?") >= 0 ? "&" : "?") + "p=" + placement, target: "_blank", rel: "noopener noreferrer sponsored" }, inner)
+        : inner;
+      ul.appendChild(h("li", { class: "sponsor sponsor-" + (sp.size || "medium") }, item));
+      var key = placement + "|" + sp.impressionUrl;
+      if (sp.impressionUrl && !sponsorViews[key]) {
+        sponsorViews[key] = true;
+        var beacon = new Image();
+        beacon.referrerPolicy = "no-referrer";
+        beacon.src = sp.impressionUrl + "?p=" + placement;
+      }
+    });
+  }
+
   var countdownTimer = null;
   function audiencePhase(phase) {
+    paintSponsors(phase);
     var live = phase === "live";
     show($("prelive"), !live);
     paintPreliveHolding();

@@ -2,7 +2,7 @@
 
 Put one or more sponsors on an event. Sponsors are saved once in a library and reused on any event. Each event shows its sponsors through the public API, the hosted waiting room and the attendee emails, and every sponsor link is a tracked link that counts clicks and adds UTM parameters.
 
-This page covers the library, tiers, sponsors on events, placements, logos, tracked links, billing through Stripe invoices, results with CSV export, attendee consent for lead sharing and the sponsor report link. Deliverables tracking and the live add-on's lobby and live room come in a later release.
+This page covers the library, tiers, sponsors on events, placements, logos, tracked links, billing through Stripe invoices, results with CSV export, attendee consent for lead sharing, the sponsor report link, contract and deliverables tracking, and sponsors in the live add-on's lobby and live room.
 
 ## Concepts
 
@@ -43,7 +43,7 @@ This page covers the library, tiers, sponsors on events, placements, logos, trac
 
 Render the sponsors whose `placements` include the place you're drawing. Link the logo to `clickUrl` with `?p=<placement>` added (for example `?p=event_page`) so the click is counted for that placement, and use `rel="sponsored"`. Use `logoDark` on dark backgrounds when it isn't null. `width` and `height` are null for logos given as URLs.
 
-To count views, load `impressionUrl` with `?p=event_page` (or `?p=live_room`) where the logo is shown, for example as `<img src="…/view?p=event_page" alt="" width="1" height="1">`. It answers a 1x1 GIF and counts at most 3 views per visitor address and link every 10 minutes. Pages that don't load it simply show no views for that placement.
+To count views, load `impressionUrl` with `?p=event_page` (or `?p=lobby` / `?p=live_room` on your own lobby or live page) where the logo is shown, for example as `<img src="…/view?p=event_page" alt="" width="1" height="1">`. It answers a 1x1 GIF and counts at most 3 views per visitor address and link every 10 minutes. Pages that don't load it simply show no views for that placement.
 
 Webhook payloads carry the same list in `event.sponsors`.
 
@@ -63,10 +63,26 @@ Show `disclosureText` next to an unticked checkbox on the registration form. See
 
 `GET /s/<token>?p=<placement>` counts one click and redirects (302) to the sponsor's link for the event, or its website. It adds `utm_source=visioncast`, `utm_medium=sponsorship`, `utm_campaign=<event slug>` and `utm_content=<placement>` (`link` when none), but never replaces a UTM parameter that's already on the link. Clicks are counted at most 3 times per visitor address and link every 10 minutes; past that, the visitor is still redirected. Links only work while the event is public or unlisted; anything else is a 404.
 
+## Live room
+
+When an event's session runs on the [live add-on](../live/README.md), sponsors placed in `lobby` or `live_room` are sent to the live room and shown in a strip under the stage: `lobby` ones before the session starts, `live_room` ones while it's live. Each logo links through the tracked link (`p=lobby` or `p=live_room`, `rel="sponsored"`) and counts one view per placement per page load.
+
+* The list goes out with the room status sync (about once a minute, from 24 hours before the session until it ends) and only when it changed. At most 12 sponsors, https logos only.
+* The live page allows images from exactly those sponsors' origins in its Content-Security-Policy.
+* A live server that predates sponsors answers 404 to the sponsor list; the room's status sync carries on and the error is logged.
+
 ## Waiting room and emails
 
 * The hosted waiting room (`/w/<code>/`) shows a "Brought to you by" row with the logos of sponsors placed in `lobby`, sized by tier.
 * Transactional attendee emails (Resend, Amazon SES, PostHog email) get a `{sponsors}` placeholder, filled with a "Brought to you by:" block listing each sponsor placed in `emails` with its tracked link (`p=emails`). The built-in confirmation, reminder, thank-you, no-show, recording and follow-up messages end with it. It's empty when there are no such sponsors, and it can't be used in a subject.
+
+## Contract and deliverables
+
+Each sponsor on an event has a **contract** status (`none`, `sent`, `signed`, `cancelled`), the date it was signed (set to today when marked signed without one, cleared otherwise) and an optional https link to the signed document.
+
+**Deliverables** are what was promised: a title, a kind (`mention`, `session`, `email`, `social`, `content`, `booth`, `leads`, `other`), a status (`planned`, `in_progress`, `delivered`, `waived`), a due date, an https proof link and internal notes. Marking one delivered stamps `deliveredAt`; moving it back clears it. At most 50 per sponsor on an event. The summary counts total, delivered, waived, open and overdue (open and past due).
+
+The [report link](#report-link) shows a "What we agreed" table with each deliverable's title, kind, status, due date and proof link, never the notes.
 
 ## Leads
 
@@ -105,7 +121,7 @@ A read-only page for the sponsor, without a studio login: `/sponsor-report/<toke
 
 ## Studio
 
-**Content → Sponsors** holds the library and the tiers. On an event's page, the **Sponsors** panel lists the event's sponsors with their click counts and adds a saved sponsor. Each sponsor on an event has its own page with its settings, its results (views, clicks and click rate per placement, the audience and leads), CSV downloads, the report link, its tracked link and a remove button.
+**Content → Sponsors** holds the library and the tiers. On an event's page, the **Sponsors** panel lists the event's sponsors with their click counts and adds a saved sponsor. Each sponsor on an event has its own page with its settings, contract and deliverables, its results (views, clicks and click rate per placement, the audience and leads), CSV downloads, the report link, its tracked link and a remove button.
 
 | | Superuser / Administrator | Editor | Analyst |
 |---|---|---|---|
@@ -114,6 +130,7 @@ A read-only page for the sponsor, without a studio login: `/sponsor-report/<toke
 | Delete a saved sponsor (only when on no event) | Yes | No | No |
 | Add, change and delete tiers | Yes | No | No |
 | Add, change and remove sponsors on events | Yes | Yes | No |
+| Contract, add, change and remove deliverables | Yes | Yes | No |
 | Results and the metrics CSV | Yes | Yes | Yes |
 | Make or turn off a sponsor's report link | Yes | Yes | No |
 | Download leads (personal data) | Yes | No | No |
@@ -130,11 +147,13 @@ All need `content_write`; `GET` also accepts `config_read` (without contact fiel
 | GET, PATCH, DELETE | `/api/v1/manage/sponsors/<slug>` | DELETE is 409 while the sponsor is on an event. |
 | GET, POST | `/api/v1/manage/sponsor-tiers` | `name`*, `slug`*, `rank`, `logoSize`, `placements`, `maxPerEvent`, `defaultPriceMinor`, `currency` |
 | GET, PATCH, DELETE | `/api/v1/manage/sponsor-tiers/<slug>` | DELETE is 409 while an event uses the tier. |
-| GET, POST | `/api/v1/manage/events/<id>/sponsors` | `sponsor`* (slug), `tier` (slug or null), `position`, `placements`, `linkUrl`, `ctaLabel`, `leadSharing`, `priceMinor`, `currency`. Without `priceMinor`, the tier's default price is copied. |
+| GET, POST | `/api/v1/manage/events/<id>/sponsors` | `sponsor`* (slug), `tier` (slug or null), `position`, `placements`, `linkUrl`, `ctaLabel`, `leadSharing`, `priceMinor`, `currency`, `contractStatus`, `contractSignedOn`, `contractUrl` (https). Without `priceMinor`, the tier's default price is copied. |
 | GET, PATCH, DELETE | `/api/v1/manage/event-sponsors/<id>` | The sponsor itself can't change; remove it and add the other one. |
 | GET | `/api/v1/manage/event-sponsors/<id>/report` | [Results](#results). Also accepts `reporting` keys. |
 | GET | `/api/v1/manage/event-sponsors/<id>/leads` | `reporting` only (personal data). 409 without lead sharing. Audited. |
 | POST, DELETE | `/api/v1/manage/event-sponsors/<id>/report-link` | POST `{"days"?: 1–365}` returns `{url, expiresAt}` once; DELETE turns it off. |
+| GET, POST | `/api/v1/manage/event-sponsors/<id>/deliverables` | `title`*, `kind`, `status`, `dueOn`, `proofUrl` (https), `notes`, `position` |
+| GET, PATCH, DELETE | `/api/v1/manage/sponsor-deliverables/<id>` | |
 
 Prices are integer minor units in one of the ticket currencies (`payments.CURRENCIES`), between 50 and 99,999,999. Logo uploads happen in the studio only.
 
@@ -190,4 +209,4 @@ Stripe calls are mocked in the tests. Like the paid ticket flow (R12 in [remaini
 
 ## Audit
 
-`sponsor.saved`, `sponsor.deleted`, `sponsor.report_link_issued`, `sponsor.report_link_revoked`, `sponsor.leads_exported` (with the count and `via`: studio, api or report_link), `sponsor.lead_consent_withdrawn`, `sponsor_tier.saved`, `sponsor_tier.deleted`, `event_sponsor.added`, `event_sponsor.saved`, `event_sponsor.removed`, `sponsor_invoice.created`, `.sent`, `.send_failed`, `.paid`, `.voided`, `.uncollectible`, `.refunded`. No contact details are logged.
+`sponsor.saved`, `sponsor.deleted`, `sponsor.report_link_issued`, `sponsor.report_link_revoked`, `sponsor.leads_exported` (with the count and `via`: studio, api or report_link), `sponsor.lead_consent_withdrawn`, `sponsor_tier.saved`, `sponsor_tier.deleted`, `event_sponsor.added`, `event_sponsor.saved`, `event_sponsor.removed`, `sponsor_deliverable.added`, `.saved`, `.removed`, `sponsor_invoice.created`, `.sent`, `.send_failed`, `.paid`, `.voided`, `.uncollectible`, `.refunded`. No contact details are logged.

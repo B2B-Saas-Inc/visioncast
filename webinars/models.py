@@ -911,6 +911,8 @@ class HostedSession(TimestampedModel):
     room_phase_next_at = models.DateTimeField(null=True, blank=True)
     room_phase_attempts = models.PositiveIntegerField(default=0)
     room_completed_at = models.DateTimeField(null=True, blank=True)
+    # Hash of the sponsors last sent to a self-hosted live room (webinars/hosting/room_status.py).
+    sponsors_synced_hash = models.CharField(max_length=64, blank=True)
 
 
 class ProvisioningOperation(models.Model):
@@ -1160,6 +1162,14 @@ class Sponsor(TimestampedModel):
         return self.logo_alt or f"{self.name} logo"
 
 
+CONTRACT_STATUSES = (
+    ("none", "No contract yet"),
+    ("sent", "Sent for signature"),
+    ("signed", "Signed"),
+    ("cancelled", "Cancelled"),
+)
+
+
 class EventSponsor(TimestampedModel):
     """A sponsor on one event: its tier, order, placements and the agreed terms.
 
@@ -1182,6 +1192,11 @@ class EventSponsor(TimestampedModel):
     price_minor = models.PositiveIntegerField(null=True, blank=True)
     currency = models.CharField(max_length=3, blank=True)
     click_token = models.CharField(max_length=32, unique=True)
+    # Contract (docs/sponsors.md, "Contract and deliverables"). The document itself lives wherever the
+    # planner keeps contracts; ``contract_url`` points there.
+    contract_status = models.CharField(max_length=16, choices=CONTRACT_STATUSES, default="none")
+    contract_signed_on = models.DateField(null=True, blank=True)
+    contract_url = models.URLField(max_length=1000, blank=True)
     # Read-only sponsor report (``/sponsor-report/<token>``). Only the SHA-256 of the token is
     # stored, so the link is shown once when it is made; making a new one replaces it.
     report_token_hash = models.CharField(max_length=64, blank=True, db_index=True)
@@ -1221,6 +1236,44 @@ class SponsorClick(models.Model):
     event_sponsor = models.ForeignKey(EventSponsor, on_delete=models.CASCADE, related_name="clicks")
     placement = models.CharField(max_length=16, blank=True)
     clicked_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+
+class SponsorDeliverable(TimestampedModel):
+    """One thing promised to a sponsor on an event: a mention, a session slot, a social post.
+
+    Placements already show in the results; deliverables are the rest of the contract. The sponsor
+    sees each one's title, status and delivery date (and the proof link, when set) on their report.
+    """
+
+    class Kind(models.TextChoices):
+        MENTION = "mention", "Spoken mention"
+        SESSION = "session", "Speaking slot or session"
+        EMAIL = "email", "Dedicated email"
+        SOCIAL = "social", "Social post"
+        CONTENT = "content", "Content or download"
+        BOOTH = "booth", "Booth or virtual table"
+        LEADS = "leads", "Lead list"
+        OTHER = "other", "Other"
+
+    class Status(models.TextChoices):
+        PLANNED = "planned", "Planned"
+        IN_PROGRESS = "in_progress", "In progress"
+        DELIVERED = "delivered", "Delivered"
+        WAIVED = "waived", "Waived"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    event_sponsor = models.ForeignKey(EventSponsor, on_delete=models.CASCADE, related_name="deliverables")
+    title = models.CharField(max_length=200)
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.OTHER)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PLANNED)
+    due_on = models.DateField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    proof_url = models.URLField(max_length=1000, blank=True)
+    notes = models.TextField(blank=True)
+    position = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "due_on", "created_at"]
 
 
 class SponsorImpression(models.Model):

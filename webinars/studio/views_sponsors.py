@@ -10,10 +10,20 @@ from django.db.models import Count
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils import timezone
 
-from webinars import covers, payments, sponsor_analytics, sponsor_billing, sponsors
+from webinars import covers, payments, sponsor_analytics, sponsor_billing, sponsor_deliverables, sponsors
 from webinars.audit import audit
-from webinars.models import SPONSOR_PLACEMENTS, Event, EventSponsor, Sponsor, SponsorInvoice, SponsorTier
+from webinars.models import (
+    CONTRACT_STATUSES,
+    SPONSOR_PLACEMENTS,
+    Event,
+    EventSponsor,
+    Sponsor,
+    SponsorDeliverable,
+    SponsorInvoice,
+    SponsorTier,
+)
 from webinars.studio.access import can, forbidden, is_hosting_admin, render, studio_view
 
 SPONSOR_TEXT_FIELDS = ("name", "slug", "tagline", "website_url", "logo_image_url", "logo_dark_image_url", "logo_alt",
@@ -326,7 +336,7 @@ def event_sponsor_edit(request, pk):
     return _event_sponsor_page(request, es, values, errors, status)
 
 
-def _event_sponsor_page(request, es, values=None, errors=None, status=200, new_report_url=None):
+def _event_sponsor_page(request, es, values=None, errors=None, status=200, new_report_url=None, deliverable_errors=None):
     if values is None:
         values = {
             "sponsor": es.sponsor_id, "tier": es.tier_id, "position": es.position, "placements": list(es.placements or []),
@@ -340,6 +350,7 @@ def _event_sponsor_page(request, es, values=None, errors=None, status=200, new_r
         "can_remove": can(request.user, "webinars.delete_eventsponsor"),
         "click_url": sponsors.click_url(es),
         **_results_context(request, es, new_report_url),
+        **_deliverables_context(request, es, deliverable_errors),
         **_billing_context(request, es),
     }, status=status)
 
@@ -523,3 +534,90 @@ def event_sponsor_delete(request, pk):
         return redirect("studio:event-sponsor-edit", pk=es.pk)
     messages.success(request, f"{name} removed from this event.")
     return redirect(reverse("studio:event-edit", args=[event_pk]) + "#sponsors-title")
+
+
+# ---------------------------------------------------------------------------
+# Contract and deliverables (webinars/sponsor_deliverables.py)
+# ---------------------------------------------------------------------------
+
+
+def _deliverables_context(request, es, errors=None):
+    return {
+        "deliverables": list(es.deliverables.all()),
+        "deliverable_summary": sponsor_deliverables.summary(es),
+        "deliverable_kinds": SponsorDeliverable.Kind.choices,
+        "deliverable_statuses": SponsorDeliverable.Status.choices,
+        "deliverable_errors": errors or {},
+        "contract_statuses": CONTRACT_STATUSES,
+        "can_edit_deliverables": can(request.user, "webinars.change_sponsordeliverable"),
+        "today": timezone.localdate(),
+    }
+
+
+def _back(es, anchor="deliverables-title"):
+    return redirect(reverse("studio:event-sponsor-edit", args=[es.pk]) + f"#{anchor}")
+
+
+@studio_view(perm="webinars.view_eventsponsor", write_perm="webinars.change_eventsponsor", methods=("POST",))
+def event_sponsor_contract(request, pk):
+    es = get_object_or_404(EventSponsor.objects.select_related("event", "sponsor", "tier"), pk=pk)
+    values = {
+        "contract_status": request.POST.get("contract_status", "none"),
+        "contract_signed_on": request.POST.get("contract_signed_on", "").strip() or None,
+        "contract_url": request.POST.get("contract_url", "").strip(),
+    }
+    try:
+        sponsors.update_event_sponsor(es, values, user=request.user)
+    except sponsors.SponsorErrors as exc:
+        for msgs in exc.errors.values():
+            for m in msgs:
+                messages.error(request, f"Contract not saved: {m}")
+    else:
+        messages.success(request, "Contract saved.")
+    return _back(es)
+
+
+def _deliverable_values(post):
+    return {
+        "title": post.get("title", "").strip(),
+        "kind": post.get("kind", SponsorDeliverable.Kind.OTHER),
+        "status": post.get("status", SponsorDeliverable.Status.PLANNED),
+        "due_on": post.get("due_on", "").strip() or None,
+        "proof_url": post.get("proof_url", "").strip(),
+        "notes": post.get("notes", "").strip(),
+    }
+
+
+@studio_view(perm="webinars.view_eventsponsor", write_perm="webinars.add_sponsordeliverable", methods=("POST",))
+def deliverable_add(request, pk):
+    es = get_object_or_404(EventSponsor.objects.select_related("event", "sponsor", "tier"), pk=pk)
+    try:
+        sponsor_deliverables.save(es, _deliverable_values(request.POST), user=request.user)
+    except sponsors.SponsorErrors as exc:
+        return _event_sponsor_page(request, es, status=400, deliverable_errors=exc.errors)
+    messages.success(request, "Deliverable added.")
+    return _back(es)
+
+
+@studio_view(perm="webinars.view_eventsponsor", write_perm="webinars.change_sponsordeliverable", methods=("POST",))
+def deliverable_edit(request, pk):
+    item = get_object_or_404(SponsorDeliverable.objects.select_related("event_sponsor"), pk=pk)
+    es = item.event_sponsor
+    if request.POST.get("action") == "delete":
+        if not request.user.has_perm("webinars.delete_sponsordeliverable"):
+            return forbidden(request, "Your role can't remove deliverables.")
+        sponsor_deliverables.delete(item, user=request.user)
+        messages.success(request, "Deliverable removed.")
+        return _back(es)
+    # The list's status menu sends only ``status``; the full edit form sends everything.
+    values = {"status": request.POST["status"]} if set(request.POST) <= {"csrfmiddlewaretoken", "status"} else \
+        _deliverable_values(request.POST)
+    try:
+        sponsor_deliverables.save(es, values, instance=item, user=request.user)
+    except sponsors.SponsorErrors as exc:
+        for msgs in exc.errors.values():
+            for m in msgs:
+                messages.error(request, f"Not saved: {m}")
+    else:
+        messages.success(request, "Deliverable saved.")
+    return _back(es)

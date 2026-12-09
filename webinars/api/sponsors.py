@@ -6,7 +6,7 @@
 """
 from django.core.exceptions import ValidationError
 
-from webinars import sponsors
+from webinars import sponsor_deliverables, sponsors
 from webinars.api.auth import has_scope
 from webinars.api.management import (
     CONTENT,
@@ -19,11 +19,13 @@ from webinars.api.management import (
     input_schema,
 )
 from webinars.models import (
+    CONTRACT_STATUSES,
     SPONSOR_PLACEMENT_KEYS,
     ApiKey,
     Event,
     EventSponsor,
     Sponsor,
+    SponsorDeliverable,
     SponsorTier,
 )
 
@@ -62,6 +64,19 @@ EVENT_SPONSOR_FIELDS = {
     "leadSharing": ("lead_sharing", "bool"),
     "priceMinor": ("price_minor", "int_or_null"),
     "currency": ("currency", "str"),
+    "contractStatus": ("contract_status", "str"),
+    "contractSignedOn": ("contract_signed_on", "str_or_null"),
+    "contractUrl": ("contract_url", "str"),
+}
+
+DELIVERABLE_FIELDS = {
+    "title": ("title", "str"),
+    "kind": ("kind", "str"),
+    "status": ("status", "str"),
+    "dueOn": ("due_on", "str_or_null"),
+    "proofUrl": ("proof_url", "str"),
+    "notes": ("notes", "str"),
+    "position": ("position", "int"),
 }
 
 _PLACEMENTS_SCHEMA = {"items": {"type": "string", "enum": list(SPONSOR_PLACEMENT_KEYS)},
@@ -86,6 +101,17 @@ def event_sponsor_input_schema(*, create=False):
         "tier": {"description": "Tier slug, or null."},
         "placements": _PLACEMENTS_SCHEMA,
         "priceMinor": {"description": "Agreed price in minor units. Defaults to the tier's price."},
+        "contractStatus": {"enum": [c for c, _ in CONTRACT_STATUSES]},
+        "contractSignedOn": {"description": "YYYY-MM-DD. Only kept when signed; defaults to today."},
+        "contractUrl": {"description": "https link to the contract wherever you keep it."},
+    })
+
+
+def deliverable_input_schema(*, create=False):
+    return input_schema(DELIVERABLE_FIELDS, SponsorDeliverable, required=("title",) if create else (), extra={
+        "kind": {"enum": [c for c, _ in SponsorDeliverable.Kind.choices]},
+        "status": {"enum": [c for c, _ in SponsorDeliverable.Status.choices]},
+        "dueOn": {"description": "YYYY-MM-DD, or null."},
     })
 
 
@@ -148,6 +174,10 @@ def serialize_event_sponsor(es, clicks=0):
         "leadSharing": es.lead_sharing,
         "priceMinor": es.price_minor,
         "currency": es.currency,
+        "contractStatus": es.contract_status,
+        "contractSignedOn": es.contract_signed_on.isoformat() if es.contract_signed_on else None,
+        "contractUrl": es.contract_url,
+        "deliverables": sponsor_deliverables.summary(es),
         "clickUrl": sponsors.click_url(es),
         "clicks": clicks,
         "createdAt": _iso(es.created_at),
@@ -479,3 +509,46 @@ def event_sponsor_report_link(request, key, body, pk):
         raise _Invalid({"days": "A whole number from 1 to 365."})
     url, expires = sponsor_analytics.issue_report_link(es, days=days, api_key=key)
     return 201, {"url": url, "expiresAt": _iso(expires)}
+
+
+# ---------------------------------------------------------------------------
+# Deliverables (content_write; config_read may read)
+# ---------------------------------------------------------------------------
+
+
+def _deliverable_values(body, *, create=False):
+    values = _parse(body, DELIVERABLE_FIELDS, required=("title",) if create else ())
+    data = _model_values(values, DELIVERABLE_FIELDS)
+    if "due_on" in data and data["due_on"] in ("", None):
+        data["due_on"] = None
+    return data
+
+
+@_endpoint(CONTENT, ("GET", "POST"), read_scopes=CONTENT_READ)
+def event_sponsor_deliverables(request, key, body, pk):
+    es = _event_sponsor_or_404(pk)
+    if request.method == "GET":
+        return 200, {"summary": sponsor_deliverables.summary(es),
+                     "results": [sponsor_deliverables.serialize(d) for d in es.deliverables.all()]}
+    try:
+        item = sponsor_deliverables.save(es, _deliverable_values(body, create=True), api_key=key)
+    except sponsors.SponsorErrors as exc:
+        raise _invalid(exc, DELIVERABLE_FIELDS)
+    return 201, sponsor_deliverables.serialize(item)
+
+
+@_endpoint(CONTENT, ("GET", "PATCH", "DELETE"), read_scopes=CONTENT_READ)
+def deliverable_detail(request, key, body, pk):
+    item = SponsorDeliverable.objects.select_related("event_sponsor").filter(pk=pk).first()
+    if item is None:
+        raise _Invalid({}, "Not found.", status=404, code="not_found")
+    if request.method == "GET":
+        return 200, sponsor_deliverables.serialize(item)
+    if request.method == "DELETE":
+        sponsor_deliverables.delete(item, api_key=key)
+        return 204, None
+    try:
+        item = sponsor_deliverables.save(item.event_sponsor, _deliverable_values(body), instance=item, api_key=key)
+    except sponsors.SponsorErrors as exc:
+        raise _invalid(exc, DELIVERABLE_FIELDS)
+    return 200, sponsor_deliverables.serialize(item)

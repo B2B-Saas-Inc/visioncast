@@ -126,9 +126,22 @@ fn settings_routes() -> Router<Arc<AppState>> {
         .route("/rooms/{room}/people/{identity}/forget", post(studio::forget_person_route))
 }
 
+/// The public pages' CSP. `images` adds origins to `img-src`: a session page allows its sponsors' logos
+/// and VisionCast's view beacon, and nothing else from outside.
+pub fn page_csp(config: &Config, images: &[String]) -> String {
+    let ws = &config.livekit_public_url;
+    let http = ws.replacen("wss://", "https://", 1).replacen("ws://", "http://", 1);
+    let extra: String = images.iter().map(|o| format!(" {o}")).collect();
+    format!(
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:{extra}; media-src 'self' blob: https:; font-src 'self'; \
+         connect-src 'self' {ws} {http}; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    )
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     let private = settings_routes()
         .route("/rooms/{room}", put(put_room).get(get_room))
+        .route("/rooms/{room}/sponsors", put(crate::sponsors::put).get(crate::sponsors::get))
         .route("/rooms/{room}/tickets", post(create_ticket))
         .route("/rooms/{room}/attendance", get(get_attendance))
         .route("/rooms/{room}/recordings", get(get_recordings))
@@ -146,14 +159,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/activity", get(admin::activity))
         .route_layer(middleware::from_fn_with_state(state.clone(), admin::require_admin));
 
-    let csp = {
-        let ws = &state.config.livekit_public_url;
-        let http = ws.replacen("wss://", "https://", 1).replacen("ws://", "http://", 1);
-        format!(
-            "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: https:; font-src 'self'; \
-             connect-src 'self' {ws} {http}; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-        )
-    };
+    let csp = page_csp(&state.config, &[]);
     let public = Router::new()
         .route("/join/{ticket}", get(join_page))
         .route("/{slug}", get(session_page))
@@ -494,7 +500,15 @@ pub fn not_found_page() -> Response {
 /// the link you came in on.
 async fn session_page(State(state): State<Arc<AppState>>, Path(slug): Path<String>) -> Response {
     match state.store.room_by_slug(&slug) {
-        Ok(Some(_)) => ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../assets/room.html"))).into_response(),
+        Ok(Some(room)) => {
+            let images = crate::sponsors::origins(&state.store.sponsors(&room.id).unwrap_or_default());
+            let csp = page_csp(&state.config, &images);
+            match HeaderValue::from_str(&csp) {
+                Ok(csp) => ([(header::CACHE_CONTROL, HeaderValue::from_static("no-store")), (header::CONTENT_SECURITY_POLICY, csp)],
+                            Html(include_str!("../assets/room.html"))).into_response(),
+                Err(_) => ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../assets/room.html"))).into_response(),
+            }
+        }
         _ => not_found_page(),
     }
 }
@@ -542,6 +556,7 @@ async fn join_info(State(state): State<Arc<AppState>>, Path(value): Path<String>
         "endsAt": iso(room.ends_at),
         "window": window,
         "canRecord": state.config.recording.is_some(),
+        "sponsors": state.store.sponsors(&room.id)?,
     });
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response())
 }

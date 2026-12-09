@@ -333,3 +333,14 @@ body.in-breakout .stage-wrap, body.in-breakout #layouts, body.in-breakout #my-co
 .upload-progress:empty { display: none; }
 .media-link { display: flex; gap: 0.4rem; margin: 0.35rem 0 0.6rem; }
 .media-link input { flex: 1; }
+
+/* Sponsors (src/sponsors.rs): under the stage for the audience, in the lobby and while live. */
+.sponsor-strip { margin: 0.6rem 0 0; padding: 0.6rem 0.9rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; text-align: center; }
+.sponsor-strip ul { list-style: none; margin: 0.35rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; align-items: center; justify-content: center; }
+.sponsor a { display: inline-flex; align-items: center; color: var(--text); text-decoration: none; border-radius: 6px; }
+.sponsor a:focus-visible { outline: 2px solid var(--coral); outline-offset: 3px; }
+.sponsor img { display: block; width: auto; max-width: 180px; object-fit: contain; }
+.sponsor-large img { max-height: 56px; }
+.sponsor-medium img { max-height: 40px; }
+.sponsor-small img { max-height: 28px; }
+.sponsor span { font-weight: 600; }
