@@ -3,8 +3,9 @@ from django.urls import include, path
 from django.views.decorators.http import require_safe
 from django.views.generic import RedirectView
 
-from webinars import brand, covers, developers, feeds, mcp, waiting_room_views
+from webinars import brand, covers, developers, feeds, mcp, sponsors, waiting_room_views
 from webinars.api import management, urls_hosting, urls_tickets, views
+from webinars.api import sponsors as sponsor_api
 
 urlpatterns = urls_tickets.urlpatterns + urls_hosting.urlpatterns + [
     # The bare domain goes to the studio, which sends anyone signed out to its sign-in page.
@@ -48,6 +49,12 @@ urlpatterns = urls_tickets.urlpatterns + urls_hosting.urlpatterns + [
         management.registration_attendance,
         name="manage-registration-attendance",
     ),
+    path("api/v1/manage/sponsors", sponsor_api.sponsor_list, name="manage-sponsors"),
+    path("api/v1/manage/sponsors/<slug:slug>", sponsor_api.sponsor_detail, name="manage-sponsor"),
+    path("api/v1/manage/sponsor-tiers", sponsor_api.tier_list, name="manage-sponsor-tiers"),
+    path("api/v1/manage/sponsor-tiers/<slug:slug>", sponsor_api.tier_detail, name="manage-sponsor-tier"),
+    path("api/v1/manage/events/<uuid:pk>/sponsors", sponsor_api.event_sponsor_list, name="manage-event-sponsors"),
+    path("api/v1/manage/event-sponsors/<uuid:pk>", sponsor_api.event_sponsor_detail, name="manage-event-sponsor"),
     path("api/v1/manage/hosts", management.hosts, name="manage-hosts"),
     path("api/v1/manage/hosts/<slug:slug>", management.host_detail, name="manage-host"),
     path("api/v1/manage/topics", management.topics, name="manage-topics"),
@@ -80,4 +87,6 @@ urlpatterns = urls_tickets.urlpatterns + urls_hosting.urlpatterns + [
     path("feeds/past.xml", feeds.feed, {"kind": "past"}, name="feed-past"),
     path("feeds/events.xml", feeds.feed, {"kind": "events"}, name="feed-events"),
     path("healthz", views.healthz, name="healthz"),
+    # Tracked sponsor links (webinars/sponsors.py): counts the click, adds UTM parameters, redirects.
+    path("s/<str:token>", sponsors.click_redirect, name="sponsor-click"),
 ]

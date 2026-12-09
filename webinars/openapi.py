@@ -91,6 +91,86 @@ _S = {"type": "string"}
 _UUID_S = {"type": "string", "format": "uuid"}
 
 
+SPONSOR_NOTE = ("Sponsors (docs/sponsors.md). Writes need content_write; config_read may read, without the sponsor's "
+                "contact details and notes.")
+
+
+def _sponsor_paths():
+    from webinars.api import sponsors as api
+
+    mg = "Management (content_write)"
+    std = _errors(401, 403, 404)
+    slug, uid = [_path_param("slug")], [_path_param("id", "uuid")]
+    listing = lambda name: {"type": "object", "properties": {"results": {"type": "array", "items": _ref(name)}}}  # noqa: E731
+    return {
+        "/api/v1/manage/sponsors": {
+            "get": _op("Saved sponsors", mg, security=KEY, description=SPONSOR_NOTE, responses={"200": _json(listing("Sponsor")), **_errors(401, 403)}),
+            "post": _op("Save a sponsor", mg, security=KEY, body=api.sponsor_input_schema(create=True),
+                        responses={"201": _json(_ref("Sponsor")), **_errors(400, 401, 403, 409)})},
+        "/api/v1/manage/sponsors/{slug}": {"parameters": slug,
+            "get": _op("Saved sponsor", mg, security=KEY, description=SPONSOR_NOTE, responses={"200": _json(_ref("Sponsor")), **std}),
+            "patch": _op("Update a sponsor", mg, security=KEY, body=api.sponsor_input_schema(),
+                         responses={"200": _json(_ref("Sponsor")), **_errors(400, 401, 403, 404, 409)}),
+            "delete": _op("Delete a sponsor that is on no event", mg, security=KEY,
+                          responses={"204": {"description": "Deleted"}, **_errors(401, 403, 404, 409)})},
+        "/api/v1/manage/sponsor-tiers": {
+            "get": _op("Sponsor tiers", mg, security=KEY, responses={"200": _json(listing("SponsorTier")), **_errors(401, 403)}),
+            "post": _op("Create a tier", mg, security=KEY, body=api.tier_input_schema(create=True),
+                        responses={"201": _json(_ref("SponsorTier")), **_errors(400, 401, 403, 409)})},
+        "/api/v1/manage/sponsor-tiers/{slug}": {"parameters": slug,
+            "get": _op("Sponsor tier", mg, security=KEY, responses={"200": _json(_ref("SponsorTier")), **std}),
+            "patch": _op("Update a tier", mg, security=KEY, body=api.tier_input_schema(),
+                         responses={"200": _json(_ref("SponsorTier")), **_errors(400, 401, 403, 404, 409)}),
+            "delete": _op("Delete a tier no event uses", mg, security=KEY,
+                          responses={"204": {"description": "Deleted"}, **_errors(401, 403, 404, 409)})},
+        "/api/v1/manage/events/{id}/sponsors": {"parameters": uid,
+            "get": _op("Sponsors on an event, with click counts", mg, security=KEY, responses={"200": _json(listing("EventSponsor")), **std}),
+            "post": _op("Add a saved sponsor to an event", mg, security=KEY, body=api.event_sponsor_input_schema(create=True),
+                        description="Enforces the tier's maxPerEvent. Without priceMinor, the tier's default price applies.",
+                        responses={"201": _json(_ref("EventSponsor")), **_errors(400, 401, 403, 404, 409)})},
+        "/api/v1/manage/event-sponsors/{id}": {"parameters": uid,
+            "get": _op("A sponsor on an event", mg, security=KEY, responses={"200": _json(_ref("EventSponsor")), **std}),
+            "patch": _op("Change tier, placements, link or terms", mg, security=KEY, body=api.event_sponsor_input_schema(),
+                         responses={"200": _json(_ref("EventSponsor")), **_errors(400, 401, 403, 404, 409)}),
+            "delete": _op("Remove a sponsor from an event (its clicks go too)", mg, security=KEY,
+                          responses={"204": {"description": "Removed"}, **_errors(401, 403, 404)})},
+        "/s/{token}": {"parameters": [_path_param("token")],
+            "get": {"summary": "Tracked sponsor link", "tags": ["Sponsors"],
+                    "description": "Counts one click (placement and time only; a few per visitor and link) and redirects "
+                                   "to the sponsor's link with utm_source, utm_medium, utm_campaign and utm_content added "
+                                   "unless already present. Optional query p: event_page, lobby, live_room or emails.",
+                    "parameters": [_q("p", {"type": "string", "enum": ["event_page", "lobby", "live_room", "emails"]})],
+                    "responses": {"302": {"description": "To the sponsor"}, "404": {"description": "Unknown link or unpublished event"}}}},
+    }
+
+
+def _sponsor_schemas():
+    s = {"type": "string"}
+    ns = {"type": ["string", "null"]}
+    ni = {"type": ["integer", "null"]}
+    placements = {"type": "array", "items": {"type": "string", "enum": ["event_page", "lobby", "live_room", "emails"]}}
+    logo = {"type": ["object", "null"], "properties": {"url": {"type": "string", "format": "uri"}, "width": ni, "height": ni, "alt": s}}
+    return {
+        "PublicSponsor": {"type": "object", "description": "A sponsor on a public event, in display order (tier rank, then position).",
+            "properties": {"name": s, "slug": s, "tagline": s,
+                           "tier": {"type": ["object", "null"], "properties": {"name": s, "slug": s, "rank": {"type": "integer"},
+                                    "logoSize": {"type": "string", "enum": ["large", "medium", "small"]}}},
+                           "logo": logo, "logoDark": logo, "websiteUrl": ns,
+                           "clickUrl": {"type": ["string", "null"], "description": "Tracked link; append ?p=<placement>."},
+                           "ctaLabel": ns, "placements": placements}},
+        "Sponsor": {"type": "object", "properties": {"id": {"type": "string", "format": "uuid"}, "slug": s, "name": s, "tagline": s,
+            "websiteUrl": s, "logoUrl": s, "logoDarkUrl": s, "logoAlt": s, "uploadedLogo": {"type": "boolean"},
+            "uploadedLogoDark": {"type": "boolean"}, "effectiveLogoUrl": ns, "effectiveLogoDarkUrl": ns,
+            "contactName": ns, "contactEmail": ns, "notes": ns, "createdAt": s, "updatedAt": s}},
+        "SponsorTier": {"type": "object", "properties": {"slug": s, "name": s, "rank": {"type": "integer"}, "logoSize": s,
+            "placements": placements, "maxPerEvent": ni, "defaultPriceMinor": ni, "currency": s}},
+        "EventSponsor": {"type": "object", "properties": {"id": {"type": "string", "format": "uuid"}, "eventId": {"type": "string", "format": "uuid"},
+            "sponsor": s, "sponsorName": s, "tier": ns, "position": {"type": "integer"}, "placements": placements,
+            "effectivePlacements": placements, "linkUrl": s, "ctaLabel": s, "leadSharing": {"type": "boolean"},
+            "priceMinor": ni, "currency": s, "clickUrl": ns, "clicks": {"type": "integer"}, "createdAt": s}},
+    }
+
+
 def _tickets_and_hosting_paths():
     """Ticket (docs/tickets.md) and hosting-provider (docs/hosting.md) endpoints."""
     from webinars.api import hosting, tickets
@@ -456,6 +536,7 @@ def build_spec():
             responses={"200": _json(_ref("ManagedFormVersion")), **_errors(400, 401, 403, 404)})},
     })
     paths.update(_tickets_and_hosting_paths())
+    paths.update(_sponsor_paths())
     room = [_path_param("code")]
     paths.update({
         "/w/{code}/": {"parameters": room, "get": {"summary": "Waiting room page (HTML)", "tags": ["Waiting room"],
@@ -508,6 +589,7 @@ def build_spec():
             "topics": {"type": "array", "items": {"type": "object"}}, "formVersion": s,
             "cta": {"type": "object", "required": ["register", "confirm"], "description": "Registration button labels, defaults resolved.",
                     "properties": {"register": s, "confirm": s}},
+            "sponsors": {"type": "array", "items": _ref("PublicSponsor")},
             "occurrences": {"type": "array", "items": {"$ref": "#/components/schemas/PublicOccurrence"}}}},
         "FormField": {"type": "object", "properties": {"key": s, "name": s, "type": {"type": "string", "enum": ["text", "email", "tel", "textarea", "select", "checkbox"]},
             "label": s, "help": {"type": ["string", "null"]}, "required": {"type": "boolean"}, "options": {"type": ["array", "null"], "items": s},
@@ -656,9 +738,9 @@ def build_spec():
         "servers": [{"url": "/"}],
         "security": KEY,
         "tags": [{"name": t} for t in ("Public", "Registration", "Same-origin proxy", mg, "Management (publication)", "Management (attendance_write)",
-                                       TICKETS_TAG, HOSTING_TAG, "Tickets", "Waiting room", "MCP", "Operations")],
+                                       TICKETS_TAG, HOSTING_TAG, "Tickets", "Waiting room", "Sponsors", "MCP", "Operations")],
         "paths": paths,
         "components": {"securitySchemes": {"apiKey": {"type": "http", "scheme": "bearer", "description": "wbk_<prefix>_<secret>; also X-Api-Key header. "
                                                       "The same-origin proxy endpoints instead authenticate the first-party proxy with X-Webinar-Proxy-Key."}},
-                       "schemas": {**schemas, **_tickets_and_hosting_schemas()}},
+                       "schemas": {**schemas, **_tickets_and_hosting_schemas(), **_sponsor_schemas()}},
     }

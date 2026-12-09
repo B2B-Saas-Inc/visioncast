@@ -18,7 +18,7 @@ Nothing here touches private links or person data.
 from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.utils import timezone
 
-from webinars.models import Event, FormVersion, Occurrence
+from webinars.models import Event, EventSponsor, FormVersion, Occurrence
 
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 50
@@ -39,7 +39,9 @@ class QueryError(ValueError):
 def event_queryset():
     """Events with everything the public projection needs prefetched."""
     return Event.objects.select_related("form_version", "cover_image", "card_image").prefetch_related(
-        "hosts", "topics", Prefetch("occurrences", queryset=Occurrence.objects.order_by("starts_at"))
+        "hosts", "topics", Prefetch("occurrences", queryset=Occurrence.objects.order_by("starts_at")),
+        Prefetch("event_sponsors", queryset=EventSponsor.objects.select_related(
+            "sponsor", "sponsor__logo_image", "sponsor__logo_dark_image", "tier")),
     )
 
 

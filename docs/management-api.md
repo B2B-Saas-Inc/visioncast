@@ -8,7 +8,7 @@ Send the key as `Authorization: Bearer wbk_<prefix>_<secret>`. `X-Api-Key` also 
 
 | Scope | Grants |
 |---|---|
-| `content_write` | events (content), hosts, topics, form versions, occurrences, cancellation |
+| `content_write` | events (content), hosts, topics, form versions, occurrences, cancellation, sponsors ([sponsors.md](sponsors.md)) |
 | `publication` | event visibility changes (also needs `content_write`) and recording publication; confirmed, see [Authentication](api-reference.md#authentication) and below |
 | `attendance_write` | `POST /api/v1/manage/registrations/<id>/attendance` and the attendance import routes under `/api/v1/manage/occurrences/<id>/attendance/imports` (reads also with `config_read`) |
 | `config_read` | **read-only**: `GET` on `/api/v1/manage/events`, `/events/<id>`, `/occurrences/<id>` and `/occurrences/<id>/waiting-room` (see below), and the reads named for it under Attendance, Hosting, Self-hosted live rooms and [tickets.md](tickets.md) |

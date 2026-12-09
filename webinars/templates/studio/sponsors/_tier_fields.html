@@ -1,0 +1,38 @@
+{% comment %}Tier fields. Params: values, errors, readonly, logo_sizes, placement_choices, currencies.{% endcomment %}
+<div class="grid-2">
+  {% include "studio/content/_field.html" with name="name" label="Name" value=values.name error=errors.name readonly=readonly prefix="id_tier_" %}
+  {% include "studio/content/_field.html" with name="slug" label="Slug" value=values.slug error=errors.slug readonly=readonly prefix="id_tier_" %}
+</div>
+<div class="grid-2">
+  <div class="field">
+    <label class="label" for="id_tier_rank">Order</label>
+    <p class="help">Lower numbers show first.</p>
+    <input class="input" type="number" min="0" max="1000" id="id_tier_rank" name="rank" value="{{ values.rank }}"{% if readonly %} disabled{% endif %}>
+    {% if errors.rank %}<p class="field-error">{{ errors.rank|join:" " }}</p>{% endif %}
+  </div>
+  <div class="field">
+    <label class="label" for="id_tier_logo_size">Logo size</label>
+    <p class="help">How big pages draw these logos.</p>
+    <select class="select" id="id_tier_logo_size" name="logo_size"{% if readonly %} disabled{% endif %}>{% for code, label in logo_sizes %}<option value="{{ code }}"{% if code == values.logo_size %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  </div>
+</div>
+<fieldset class="fieldset">
+  <legend>Default placements</legend>
+  <p class="help">Leave all unticked for everywhere.</p>
+  <div class="choice-grid">{% for key, label in placement_choices %}<label class="choice"><input type="checkbox" name="placements" value="{{ key }}"{% if key in values.placements %} checked{% endif %}{% if readonly %} disabled{% endif %}> {{ label }}</label>{% endfor %}</div>
+</fieldset>
+<div class="grid-2">
+  <div class="field">
+    <label class="label" for="id_tier_max">Sponsors per event <span class="optional">(optional)</span></label>
+    <input class="input" type="number" min="1" id="id_tier_max" name="max_per_event" value="{{ values.max_per_event|default_if_none:'' }}"{% if readonly %} disabled{% endif %}>
+    {% if errors.max_per_event %}<p class="field-error">{{ errors.max_per_event|join:" " }}</p>{% endif %}
+  </div>
+  <div class="field">
+    <label class="label" for="id_tier_price">Default price <span class="optional">(optional)</span></label>
+    <div class="grid-2">
+      <input class="input" id="id_tier_price" name="default_price" inputmode="decimal" value="{{ values.default_price|default:'' }}"{% if readonly %} disabled{% endif %}>
+      <select class="select" name="currency" aria-label="Currency"{% if readonly %} disabled{% endif %}><option value="">—</option>{% for code, label in currencies %}<option value="{{ code }}"{% if code == values.currency %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </div>
+    {% if errors.default_price or errors.default_price_minor or errors.currency %}<p class="field-error">{{ errors.default_price|join:" " }} {{ errors.default_price_minor|join:" " }} {{ errors.currency|join:" " }}</p>{% endif %}
+  </div>
+</div>

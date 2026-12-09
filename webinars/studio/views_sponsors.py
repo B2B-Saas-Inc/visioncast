@@ -1,0 +1,345 @@
+"""Studio: the sponsor library, tiers and sponsors on events (webinars/sponsors.py).
+
+Editors keep the library and put sponsors on events; tiers (prices, inventory) and deleting a
+saved sponsor are for Administrators (webinars/roles.py). Analysts read everything here.
+"""
+from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Count
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+
+from webinars import covers, payments, sponsors
+from webinars.models import SPONSOR_PLACEMENTS, Event, EventSponsor, Sponsor, SponsorTier
+from webinars.studio.access import can, forbidden, render, studio_view
+
+SPONSOR_TEXT_FIELDS = ("name", "slug", "tagline", "website_url", "logo_image_url", "logo_dark_image_url", "logo_alt",
+                       "contact_name", "contact_email", "notes")
+LOGO_SLOTS = (
+    ("logo_upload", "remove_logo", "logo_image_url", "logo_image"),
+    ("logo_dark_upload", "remove_logo_dark", "logo_dark_image_url", "logo_dark_image"),
+)
+
+
+def _sponsor_values(post):
+    return {name: post.get(name, "").strip() for name in SPONSOR_TEXT_FIELDS}
+
+
+def _sponsor_values_from(sponsor):
+    return {name: getattr(sponsor, name) for name in SPONSOR_TEXT_FIELDS}
+
+
+def _price_from_post(post, amount_field, currency_field):
+    """Studio prices are typed in major units (25 or 25.00). Returns ``(minor|None, currency)``."""
+    currency = post.get(currency_field, "").strip().lower()
+    text = post.get(amount_field, "").strip()
+    if not text:
+        return None, ""
+    try:
+        return payments.parse_major_amount(text, currency), currency
+    except ValidationError as exc:
+        raise sponsors.SponsorErrors({
+            (currency_field if key == "ticket_currency" else amount_field): messages
+            for key, messages in exc.message_dict.items()
+        })
+
+
+def _major(amount, currency):
+    if amount is None:
+        return ""
+    exponent = payments.CURRENCIES.get(currency, 2)
+    return str(amount) if exponent == 0 else f"{amount / (10 ** exponent):.{exponent}f}"
+
+
+def _placements(post):
+    return [key for key, _label in SPONSOR_PLACEMENTS if key in post.getlist("placements")]
+
+
+def _tier_values(post):
+    return {
+        "name": post.get("name", "").strip(),
+        "slug": post.get("slug", "").strip(),
+        "rank": post.get("rank", "").strip() or "10",
+        "logo_size": post.get("logo_size", SponsorTier.LogoSize.MEDIUM),
+        "placements": _placements(post),
+        "max_per_event": post.get("max_per_event", "").strip() or None,
+        "default_price": post.get("default_price", "").strip(),
+        "currency": post.get("currency", "").strip().lower(),
+    }
+
+
+def _tier_data(values, post):
+    price, currency = _price_from_post(post, "default_price", "currency")
+    data = {k: v for k, v in values.items() if k != "default_price"}
+    data["default_price_minor"], data["currency"] = price, currency or values["currency"]
+    if price is None:
+        data["currency"] = ""
+    return data
+
+
+def _tier_values_from(tier):
+    return {
+        "name": tier.name, "slug": tier.slug, "rank": tier.rank, "logo_size": tier.logo_size,
+        "placements": list(tier.placements or []), "max_per_event": tier.max_per_event,
+        "default_price": _major(tier.default_price_minor, tier.currency), "currency": tier.currency,
+    }
+
+
+def _common(request):
+    user = request.user
+    return {
+        "placement_choices": SPONSOR_PLACEMENTS,
+        "currencies": payments.CURRENCY_CHOICES,
+        "logo_sizes": SponsorTier.LogoSize.choices,
+        "cover_max_mb": covers.MAX_UPLOAD_BYTES // (1024 * 1024),
+        "can_add_sponsor": can(user, "webinars.add_sponsor"),
+        "can_change_sponsor": can(user, "webinars.change_sponsor"),
+        "can_delete_sponsor": can(user, "webinars.delete_sponsor"),
+        "can_add_tier": can(user, "webinars.add_sponsortier"),
+        "can_change_tier": can(user, "webinars.change_sponsortier"),
+        "can_delete_tier": can(user, "webinars.delete_sponsortier"),
+    }
+
+
+def _save_with_logos(request, values, instance=None):
+    """Validate uploads, then save the sponsor and any new logo in one transaction."""
+    too_large = getattr(request, "upload_too_large_field", "logo_upload") if getattr(request, "upload_too_large", False) else ""
+    for upload_name, remove_name, url_name, _attr in LOGO_SLOTS:
+        upload = request.FILES.get(upload_name)
+        if too_large == upload_name:
+            raise sponsors.SponsorErrors({upload_name: [f"Images must be {covers.MAX_UPLOAD_BYTES // (1024 * 1024)} MB or smaller."]})
+        if upload and values[url_name]:
+            raise sponsors.SponsorErrors({upload_name: ["Choose one: upload a logo or paste a logo URL."]})
+        if upload and remove_name in request.POST:
+            raise sponsors.SponsorErrors({upload_name: ["Choose one: upload a new logo or remove the current one."]})
+    with transaction.atomic():
+        images = {}
+        for upload_name, remove_name, _url, attr in LOGO_SLOTS:
+            upload = request.FILES.get(upload_name)
+            images[attr] = sponsors.UNCHANGED
+            if upload:
+                try:
+                    images[attr] = covers.create_cover(upload, user=request.user)
+                except ValidationError as exc:
+                    raise sponsors.SponsorErrors({upload_name: exc.messages})
+            elif remove_name in request.POST:
+                images[attr] = None
+        return sponsors.save_sponsor(values, user=request.user, instance=instance,
+                                     logo=images["logo_image"], logo_dark=images["logo_dark_image"])
+
+
+# ---------------------------------------------------------------------------
+# Library and tiers
+# ---------------------------------------------------------------------------
+
+
+@studio_view(perm="webinars.view_sponsor")
+def sponsor_index(request):
+    user = request.user
+    sponsor_values, sponsor_errors = {}, {}
+    tier_values, tier_errors = {"rank": 10, "logo_size": "medium", "placements": []}, {}
+    status = 200
+    if request.method == "POST":
+        kind = request.POST.get("kind")
+        if kind == "tier":
+            if not can(user, "webinars.add_sponsortier"):
+                return forbidden(request, "Only Administrators add sponsor tiers.")
+            tier_values = _tier_values(request.POST)
+            try:
+                tier = sponsors.save_tier(_tier_data(tier_values, request.POST), user=user)
+            except sponsors.SponsorErrors as exc:
+                tier_errors, status = exc.errors, 400
+            else:
+                messages.success(request, f"Tier “{tier.name}” added.")
+                return redirect(reverse("studio:sponsors") + "#tiers")
+        else:
+            if not can(user, "webinars.add_sponsor"):
+                return forbidden(request, "Your role can't add sponsors.")
+            sponsor_values = _sponsor_values(request.POST)
+            try:
+                sponsor, _ = _save_with_logos(request, sponsor_values)
+            except sponsors.SponsorErrors as exc:
+                sponsor_errors, status = exc.errors, 400
+            else:
+                messages.success(request, f"Sponsor “{sponsor.name}” saved. Add it to an event from the event's page.")
+                return redirect("studio:sponsor-edit", slug=sponsor.slug)
+    return render(request, "studio/sponsors/index.html", {
+        **_common(request),
+        "sponsors": Sponsor.objects.select_related("logo_image").annotate(event_count=Count("event_sponsors")),
+        "tiers": SponsorTier.objects.annotate(event_count=Count("event_sponsors")),
+        "values": sponsor_values, "errors": sponsor_errors,
+        "tier_values": tier_values, "tier_errors": tier_errors,
+    }, status=status)
+
+
+@studio_view(perm="webinars.view_sponsor", write_perm="webinars.change_sponsor")
+def sponsor_edit(request, slug):
+    sponsor = get_object_or_404(Sponsor.objects.select_related("logo_image", "logo_dark_image"), slug=slug)
+    values, errors, status = _sponsor_values_from(sponsor), {}, 200
+    if request.method == "POST":
+        values = _sponsor_values(request.POST)
+        try:
+            sponsor, changed = _save_with_logos(request, values, instance=sponsor)
+        except sponsors.SponsorErrors as exc:
+            errors, status = exc.errors, 400
+        else:
+            messages.success(request, "Sponsor saved." if changed else "No changes to save.")
+            return redirect("studio:sponsor-edit", slug=sponsor.slug)
+        sponsor.refresh_from_db()
+    rows = sponsor.event_sponsors.select_related("event", "tier").order_by("-event__created_at")
+    return render(request, "studio/sponsors/sponsor_edit.html", {
+        **_common(request),
+        "sponsor": sponsor, "values": values, "errors": errors,
+        "readonly": not can(request.user, "webinars.change_sponsor"),
+        "rows": rows, "delete_problem": sponsors.sponsor_delete_problem(sponsor),
+    }, status=status)
+
+
+@studio_view(perm=("webinars.view_sponsor", "webinars.delete_sponsor"), methods=("POST",))
+def sponsor_delete(request, slug):
+    sponsor = get_object_or_404(Sponsor, slug=slug)
+    name = sponsor.name
+    try:
+        sponsors.delete_sponsor(sponsor, user=request.user)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return redirect("studio:sponsor-edit", slug=slug)
+    messages.success(request, f"Deleted sponsor “{name}”.")
+    return redirect("studio:sponsors")
+
+
+@studio_view(perm="webinars.view_sponsortier", write_perm="webinars.change_sponsortier")
+def tier_edit(request, slug):
+    tier = get_object_or_404(SponsorTier, slug=slug)
+    values, errors, status = _tier_values_from(tier), {}, 200
+    if request.method == "POST":
+        values = _tier_values(request.POST)
+        try:
+            tier = sponsors.save_tier(_tier_data(values, request.POST), user=request.user, instance=tier)
+        except sponsors.SponsorErrors as exc:
+            errors, status = exc.errors, 400
+            tier.refresh_from_db()
+        else:
+            messages.success(request, "Tier saved.")
+            return redirect("studio:sponsor-tier-edit", slug=tier.slug)
+    return render(request, "studio/sponsors/tier_edit.html", {
+        **_common(request), "tier": tier, "values": values, "errors": errors,
+        "readonly": not can(request.user, "webinars.change_sponsortier"),
+        "delete_problem": sponsors.tier_delete_problem(tier),
+    }, status=status)
+
+
+@studio_view(perm=("webinars.view_sponsortier", "webinars.delete_sponsortier"), methods=("POST",))
+def tier_delete(request, slug):
+    tier = get_object_or_404(SponsorTier, slug=slug)
+    name = tier.name
+    try:
+        sponsors.delete_tier(tier, user=request.user)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return redirect("studio:sponsor-tier-edit", slug=slug)
+    messages.success(request, f"Deleted tier “{name}”.")
+    return redirect(reverse("studio:sponsors") + "#tiers")
+
+
+# ---------------------------------------------------------------------------
+# Sponsors on an event
+# ---------------------------------------------------------------------------
+
+
+def _event_sponsor_values(post):
+    return {
+        "sponsor": post.get("sponsor", "").strip(),
+        "tier": post.get("tier", "").strip() or None,
+        "position": post.get("position", "").strip() or "0",
+        "placements": _placements(post),
+        "link_url": post.get("link_url", "").strip(),
+        "cta_label": post.get("cta_label", "").strip(),
+        "lead_sharing": "lead_sharing" in post,
+        "price": post.get("price", "").strip(),
+        "currency": post.get("currency", "").strip().lower(),
+    }
+
+
+def _event_sponsor_data(values, post):
+    data = {k: v for k, v in values.items() if k not in ("price",)}
+    data["price_minor"], data["currency"] = _price_from_post(post, "price", "currency")
+    return data
+
+
+def event_panel(event, user):
+    """Context for the Sponsors panel on the event editor."""
+    rows = sponsors.event_sponsors(event)
+    counts = sponsors.click_counts(event)
+    attached = {es.sponsor_id for es in rows}
+    return {
+        "event_sponsors": [{"row": es, "clicks": counts.get(es.pk, 0),
+                            "placements": [sponsors.PLACEMENT_LABELS[p] for p in es.effective_placements],
+                            "price": payments.format_amount(es.price_minor, es.currency) if es.price_minor else ""}
+                           for es in rows],
+        "sponsor_choices": [s for s in Sponsor.objects.order_by("name") if s.pk not in attached],
+        "tier_choices": list(SponsorTier.objects.all()),
+        "can_add_event_sponsor": user.has_perm("webinars.add_eventsponsor"),
+        "can_view_sponsors": user.has_perm("webinars.view_sponsor"),
+        "placement_choices": SPONSOR_PLACEMENTS,
+        "currencies": payments.CURRENCY_CHOICES,
+    }
+
+
+@studio_view(perm=("webinars.view_event", "webinars.add_eventsponsor"), methods=("POST",))
+def event_sponsor_add(request, pk):
+    event = get_object_or_404(Event, pk=pk)
+    values = _event_sponsor_values(request.POST)
+    try:
+        es = sponsors.attach(event, _event_sponsor_data(values, request.POST), user=request.user)
+    except sponsors.SponsorErrors as exc:
+        for field, msgs in exc.errors.items():
+            for m in msgs:
+                messages.error(request, f"Sponsor not added: {m}")
+        return redirect(reverse("studio:event-edit", args=[event.pk]) + "#sponsors-title")
+    messages.success(request, f"{es.sponsor.name} added to this event.")
+    return redirect(reverse("studio:event-edit", args=[event.pk]) + "#sponsors-title")
+
+
+@studio_view(perm=("webinars.view_eventsponsor",), write_perm="webinars.change_eventsponsor")
+def event_sponsor_edit(request, pk):
+    es = get_object_or_404(EventSponsor.objects.select_related("event", "sponsor", "tier"), pk=pk)
+    values = {
+        "sponsor": es.sponsor_id, "tier": es.tier_id, "position": es.position, "placements": list(es.placements or []),
+        "link_url": es.link_url, "cta_label": es.cta_label, "lead_sharing": es.lead_sharing,
+        "price": _major(es.price_minor, es.currency), "currency": es.currency,
+    }
+    errors, status = {}, 200
+    if request.method == "POST":
+        values = _event_sponsor_values(request.POST)
+        values["sponsor"] = es.sponsor_id
+        try:
+            es = sponsors.update_event_sponsor(es, _event_sponsor_data(values, request.POST), user=request.user)
+        except sponsors.SponsorErrors as exc:
+            errors, status = exc.errors, 400
+        else:
+            messages.success(request, "Sponsor placement saved.")
+            return redirect("studio:event-sponsor-edit", pk=es.pk)
+    counts = sponsors.click_counts(es.event)
+    by_placement = dict(
+        es.clicks.values_list("placement").annotate(n=Count("id")).values_list("placement", "n")
+    )
+    return render(request, "studio/sponsors/event_sponsor_edit.html", {
+        **_common(request), "es": es, "values": values, "errors": errors,
+        "tier_choices": list(SponsorTier.objects.all()),
+        "readonly": not can(request.user, "webinars.change_eventsponsor"),
+        "can_remove": can(request.user, "webinars.delete_eventsponsor"),
+        "clicks": counts.get(es.pk, 0),
+        "clicks_by_placement": [(sponsors.PLACEMENT_LABELS.get(k, "Other"), n) for k, n in sorted(by_placement.items())],
+        "click_url": sponsors.click_url(es),
+    }, status=status)
+
+
+@studio_view(perm=("webinars.view_eventsponsor", "webinars.delete_eventsponsor"), methods=("POST",))
+def event_sponsor_delete(request, pk):
+    es = get_object_or_404(EventSponsor.objects.select_related("event", "sponsor"), pk=pk)
+    event_pk, name = es.event_id, es.sponsor.name
+    sponsors.detach(es, user=request.user)
+    messages.success(request, f"{name} removed from this event.")
+    return redirect(reverse("studio:event-edit", args=[event_pk]) + "#sponsors-title")

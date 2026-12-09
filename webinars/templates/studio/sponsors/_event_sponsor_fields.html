@@ -1,0 +1,36 @@
+{% comment %}Shared fields for a sponsor on an event. Params: values, errors, tier_choices, placement_choices, currencies, readonly, prefix.{% endcomment %}
+<div class="field">
+  <label class="label" for="{{ prefix }}tier">Tier <span class="optional">(optional)</span></label>
+  <select class="select" id="{{ prefix }}tier" name="tier"{% if readonly %} disabled{% endif %}{% if errors.tier %} aria-invalid="true" aria-describedby="{{ prefix }}tier-error"{% endif %}>
+    <option value="">No tier</option>
+    {% for t in tier_choices %}<option value="{{ t.pk }}"{% if t.pk|stringformat:"s" == values.tier|stringformat:"s" %} selected{% endif %}>{{ t.name }}{% if t.max_per_event %} (up to {{ t.max_per_event }} per event){% endif %}</option>{% endfor %}
+  </select>
+  {% if errors.tier %}<p class="field-error" id="{{ prefix }}tier-error">{{ errors.tier|join:" " }}</p>{% endif %}
+</div>
+<fieldset class="fieldset">
+  <legend>Where it appears</legend>
+  <p class="help">Leave all unticked to use the tier's placements (or everywhere, without a tier).</p>
+  <div class="choice-grid">
+    {% for key, label in placement_choices %}<label class="choice"><input type="checkbox" name="placements" value="{{ key }}"{% if key in values.placements %} checked{% endif %}{% if readonly %} disabled{% endif %}> {{ label }}</label>{% endfor %}
+  </div>
+  {% if errors.placements %}<p class="field-error">{{ errors.placements|join:" " }}</p>{% endif %}
+</fieldset>
+{% include "studio/content/_field.html" with name="link_url" label="Link for this event" kind="url" value=values.link_url error=errors.link_url readonly=readonly optional=True prefix=prefix help="Blank uses the sponsor's website. Visitors go through a tracked link that adds UTM parameters." %}
+{% include "studio/content/_field.html" with name="cta_label" label="Button text" value=values.cta_label error=errors.cta_label readonly=readonly optional=True maxlength=40 prefix=prefix help="For example “Book a demo”. Pages may show it next to the logo." %}
+<div class="grid-2">
+  <div class="field">
+    <label class="label" for="{{ prefix }}price">Agreed price <span class="optional">(optional)</span></label>
+    <input class="input" id="{{ prefix }}price" name="price" inputmode="decimal" value="{{ values.price|default:'' }}"{% if readonly %} disabled{% endif %}{% if errors.price_minor or errors.price %} aria-invalid="true"{% endif %}>
+    {% if errors.price_minor or errors.price %}<p class="field-error">{{ errors.price_minor|join:" " }}{{ errors.price|join:" " }}</p>{% endif %}
+  </div>
+  <div class="field">
+    <label class="label" for="{{ prefix }}currency">Currency</label>
+    <select class="select" id="{{ prefix }}currency" name="currency"{% if readonly %} disabled{% endif %}>
+      <option value="">—</option>
+      {% for code, label in currencies %}<option value="{{ code }}"{% if code == values.currency %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% if errors.currency %}<p class="field-error">{{ errors.currency|join:" " }}</p>{% endif %}
+  </div>
+</div>
+<p class="help">Blank uses the tier's default price. Invoicing comes from this amount.</p>
+<label class="choice"><input type="checkbox" name="lead_sharing"{% if values.lead_sharing %} checked{% endif %}{% if readonly %} disabled{% endif %}> Lead sharing was negotiated <span class="small muted">(only attendees who agree are ever shared)</span></label>

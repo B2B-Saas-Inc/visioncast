@@ -9,8 +9,9 @@ run ``manage.py sync_roles`` (docs/operations.md) to remove stale grants.
 * Administrator – everything in the webinars app except the preview mailbox,
   read-only users/groups, reports. User/group/permission management and the
   preview mailbox are reserved for superusers (bootstrap admin).
-* Editor – events/occurrences/series/hosts/topics/forms, attendance entries. No PII models.
-* Analyst – read-only catalogue and registrations (PII masked in admin), reports.
+* Editor – events/occurrences/series/hosts/topics/forms, attendance entries, the sponsor
+  library and event sponsors (not tiers). No PII models.
+* Analyst – read-only catalogue, sponsors and registrations (PII masked in admin), reports.
 """
 
 ADMINISTRATOR = "Administrator"
@@ -44,6 +45,11 @@ WEBINARS_MODELS = [
     "auditlog",
     "checkin",
     "waitingroomverification",
+    # Sponsors (webinars/sponsors.py). Clicks are counted by the public redirect, never edited.
+    "sponsor",
+    "sponsortier",
+    "eventsponsor",
+    "sponsorclick",
 ]
 # ``previewmessage`` is deliberately absent: the preview mailbox holds invitation
 # accept links and registrants' codes/magic links, so it is superuser-only
@@ -81,6 +87,12 @@ def _editor():
         perms += _perms(model, ("add", "change", "view"))
     perms += _perms("attendanceevent", ("add", "view"))
     perms += _perms("checkin", ("view",))
+    # Editors keep the sponsor library and put sponsors on events. Tiers carry prices and
+    # inventory, so only Administrators change them; nobody but Administrators deletes a sponsor.
+    perms += _perms("sponsor", ("add", "change", "view"))
+    perms += _perms("sponsortier", ("view",))
+    perms += _perms("eventsponsor", ("add", "change", "delete", "view"))
+    perms += _perms("sponsorclick", ("view",))
     return perms
 
 
@@ -88,6 +100,7 @@ def _analyst():
     perms = []
     for model in (
         "event", "occurrence", "series", "host", "topic", "formversion", "registration", "attendanceevent", "checkin",
+        "sponsor", "sponsortier", "eventsponsor", "sponsorclick",
     ):
         perms += _perms(model, ("view",))
     perms.append("webinars.view_reports")

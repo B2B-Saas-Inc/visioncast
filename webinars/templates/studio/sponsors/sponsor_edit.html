@@ -1,0 +1,36 @@
+{% extends "studio/base.html" %}
+{% block title %}{{ sponsor.name }}{% endblock %}
+{% block breadcrumbs %}<nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{% url 'studio:sponsors' %}">Sponsors</a> / <span aria-current="page">{{ sponsor.name }}</span></nav>{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">Sponsor</p><h1>{{ sponsor.name }}</h1></div></div>
+{% if errors %}<div class="error-summary" role="alert" tabindex="-1" autofocus><h2>Please fix the following before saving</h2><p>Check the highlighted fields.</p></div>{% endif %}
+{% if readonly %}<p class="callout" role="note">Your role can view this sponsor but not change it.</p>{% endif %}
+<div class="layout-split">
+  <form method="post" enctype="multipart/form-data" class="panel" novalidate>
+    {% csrf_token %}
+    <div class="panel-body">
+      {% include "studio/sponsors/_sponsor_fields.html" with values=values errors=errors readonly=readonly sponsor=sponsor %}
+    </div>
+    {% if not readonly %}<div class="panel-foot form-actions" style="margin-top:0"><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+  <aside class="panel" aria-labelledby="events-title">
+    <div class="panel-head"><h2 id="events-title">Events</h2></div>
+    {% if rows %}
+      <ul class="list-rows">{% for es in rows %}<li><div class="grow"><a href="{% url 'studio:event-sponsor-edit' es.pk %}">{{ es.event.internal_name }}</a>{% if es.tier %} <span class="badge">{{ es.tier.name }}</span>{% endif %}</div><span class="badge badge-{{ es.event.visibility }}">{{ es.event.get_visibility_display }}</span></li>{% endfor %}</ul>
+    {% else %}<div class="panel-body"><p class="help">Not on any event yet. Add it from an event's page.</p></div>{% endif %}
+  </aside>
+</div>
+{% if can_delete_sponsor %}
+<section class="panel" aria-labelledby="danger-title" style="margin-top:var(--s-6)">
+  <div class="panel-head"><h2 id="danger-title">Delete sponsor</h2></div>
+  {% if delete_problem %}
+    <div class="panel-body"><p class="help">{{ delete_problem }}</p></div>
+  {% else %}
+    <form method="post" action="{% url 'studio:sponsor-delete' sponsor.slug %}" class="panel-body" data-confirm="Delete this sponsor? This can't be undone.">
+      {% csrf_token %}
+      <button class="btn btn-danger btn-sm" type="submit">{% include "studio/_icon.html" with name="trash" size=16 %} Delete sponsor</button>
+    </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

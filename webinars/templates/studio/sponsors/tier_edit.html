@@ -1,0 +1,23 @@
+{% extends "studio/base.html" %}
+{% block title %}{{ tier.name }}{% endblock %}
+{% block breadcrumbs %}<nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{% url 'studio:sponsors' %}#tiers">Sponsors</a> / <span aria-current="page">{{ tier.name }}</span></nav>{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">Sponsor tier</p><h1>{{ tier.name }}</h1></div></div>
+{% if errors %}<div class="error-summary" role="alert" tabindex="-1" autofocus><h2>Please fix the following before saving</h2><p>Check the highlighted fields.</p></div>{% endif %}
+{% if readonly %}<p class="callout" role="note">Only Administrators change tiers.</p>{% endif %}
+<form method="post" class="panel" novalidate>
+  {% csrf_token %}
+  <div class="panel-body">{% include "studio/sponsors/_tier_fields.html" with values=values errors=errors readonly=readonly %}</div>
+  {% if not readonly %}<div class="panel-foot form-actions" style="margin-top:0"><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+</form>
+{% if can_delete_tier %}
+<section class="panel" aria-labelledby="danger-title" style="margin-top:var(--s-6)">
+  <div class="panel-head"><h2 id="danger-title">Delete tier</h2></div>
+  {% if delete_problem %}<div class="panel-body"><p class="help">{{ delete_problem }}</p></div>{% else %}
+  <form method="post" action="{% url 'studio:sponsor-tier-delete' tier.slug %}" class="panel-body" data-confirm="Delete this tier?">
+    {% csrf_token %}
+    <button class="btn btn-danger btn-sm" type="submit">{% include "studio/_icon.html" with name="trash" size=16 %} Delete tier</button>
+  </form>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

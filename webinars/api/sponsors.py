@@ -1,0 +1,309 @@
+"""Management API for sponsors (docs/sponsors.md, docs/management-api.md).
+
+``content_write`` creates and changes saved sponsors, tiers and sponsors on events;
+``config_read`` may read them, without the sponsor's contact details and notes, which only
+``content_write`` keys see. Logos over the API are https URLs; uploads happen in the studio.
+"""
+from django.core.exceptions import ValidationError
+
+from webinars import sponsors
+from webinars.api.auth import has_scope
+from webinars.api.management import (
+    CONTENT,
+    CONTENT_READ,
+    _endpoint,
+    _Invalid,
+    _conflict,
+    _iso,
+    _parse,
+    input_schema,
+)
+from webinars.models import (
+    SPONSOR_PLACEMENT_KEYS,
+    ApiKey,
+    Event,
+    EventSponsor,
+    Sponsor,
+    SponsorTier,
+)
+
+SPONSOR_FIELDS = {
+    "name": ("name", "str"),
+    "slug": ("slug", "str"),
+    "tagline": ("tagline", "str"),
+    "websiteUrl": ("website_url", "str"),
+    "logoUrl": ("logo_image_url", "str"),
+    "logoDarkUrl": ("logo_dark_image_url", "str"),
+    "logoAlt": ("logo_alt", "str"),
+    "contactName": ("contact_name", "str"),
+    "contactEmail": ("contact_email", "str"),
+    "notes": ("notes", "str"),
+}
+PRIVATE_SPONSOR_KEYS = ("contactName", "contactEmail", "notes")
+
+TIER_FIELDS = {
+    "name": ("name", "str"),
+    "slug": ("slug", "str"),
+    "rank": ("rank", "int"),
+    "logoSize": ("logo_size", "str"),
+    "placements": ("placements", "strlist"),
+    "maxPerEvent": ("max_per_event", "int_or_null"),
+    "defaultPriceMinor": ("default_price_minor", "int_or_null"),
+    "currency": ("currency", "str"),
+}
+
+EVENT_SPONSOR_FIELDS = {
+    "sponsor": ("sponsor", "str"),
+    "tier": ("tier", "str_or_null"),
+    "position": ("position", "int"),
+    "placements": ("placements", "strlist"),
+    "linkUrl": ("link_url", "str"),
+    "ctaLabel": ("cta_label", "str"),
+    "leadSharing": ("lead_sharing", "bool"),
+    "priceMinor": ("price_minor", "int_or_null"),
+    "currency": ("currency", "str"),
+}
+
+_PLACEMENTS_SCHEMA = {"items": {"type": "string", "enum": list(SPONSOR_PLACEMENT_KEYS)},
+                      "description": "Where the sponsor appears. Empty: the tier's placements, or all."}
+
+
+def sponsor_input_schema(*, create=False):
+    return input_schema(SPONSOR_FIELDS, Sponsor, required=("name", "slug") if create else ())
+
+
+def tier_input_schema(*, create=False):
+    return input_schema(TIER_FIELDS, SponsorTier, required=("name", "slug") if create else (), extra={
+        "logoSize": {"enum": [c for c, _ in SponsorTier.LogoSize.choices]},
+        "placements": _PLACEMENTS_SCHEMA,
+        "defaultPriceMinor": {"description": "Minor units (e.g. cents). Needs currency."},
+    })
+
+
+def event_sponsor_input_schema(*, create=False):
+    return input_schema(EVENT_SPONSOR_FIELDS, EventSponsor, required=("sponsor",) if create else (), extra={
+        "sponsor": {"description": "Saved sponsor slug. Can't change after adding."},
+        "tier": {"description": "Tier slug, or null."},
+        "placements": _PLACEMENTS_SCHEMA,
+        "priceMinor": {"description": "Agreed price in minor units. Defaults to the tier's price."},
+    })
+
+
+# ---------------------------------------------------------------------------
+# Projections
+# ---------------------------------------------------------------------------
+
+
+def serialize_sponsor(sponsor, *, private=True):
+    data = {
+        "id": str(sponsor.pk),
+        "slug": sponsor.slug,
+        "name": sponsor.name,
+        "tagline": sponsor.tagline,
+        "websiteUrl": sponsor.website_url,
+        "logoUrl": sponsor.logo_image_url,
+        "logoDarkUrl": sponsor.logo_dark_image_url,
+        "logoAlt": sponsor.logo_alt,
+        "uploadedLogo": bool(sponsor.logo_image_id),
+        "uploadedLogoDark": bool(sponsor.logo_dark_image_id),
+        "effectiveLogoUrl": sponsor.logo_src or None,
+        "effectiveLogoDarkUrl": sponsor.logo_dark_src or None,
+        "contactName": sponsor.contact_name,
+        "contactEmail": sponsor.contact_email,
+        "notes": sponsor.notes,
+        "createdAt": _iso(sponsor.created_at),
+        "updatedAt": _iso(sponsor.updated_at),
+    }
+    if not private:
+        for key in PRIVATE_SPONSOR_KEYS:
+            data[key] = None
+    return data
+
+
+def serialize_tier(tier):
+    return {
+        "slug": tier.slug,
+        "name": tier.name,
+        "rank": tier.rank,
+        "logoSize": tier.logo_size,
+        "placements": list(tier.placements or []),
+        "maxPerEvent": tier.max_per_event,
+        "defaultPriceMinor": tier.default_price_minor,
+        "currency": tier.currency,
+    }
+
+
+def serialize_event_sponsor(es, clicks=0):
+    return {
+        "id": str(es.pk),
+        "eventId": str(es.event_id),
+        "sponsor": es.sponsor.slug,
+        "sponsorName": es.sponsor.name,
+        "tier": es.tier.slug if es.tier_id else None,
+        "position": es.position,
+        "placements": list(es.placements or []),
+        "effectivePlacements": es.effective_placements,
+        "linkUrl": es.link_url,
+        "ctaLabel": es.cta_label,
+        "leadSharing": es.lead_sharing,
+        "priceMinor": es.price_minor,
+        "currency": es.currency,
+        "clickUrl": sponsors.click_url(es),
+        "clicks": clicks,
+        "createdAt": _iso(es.created_at),
+    }
+
+
+def _model_values(values, field_map):
+    return {field_map[camel][0]: value for camel, value in values.items()}
+
+
+def _invalid(exc, field_map):
+    reverse = {model: camel for camel, (model, _kind) in field_map.items()}
+    fields = {}
+    for name, messages in exc.errors.items():
+        fields[reverse.get(name, "_" if name == "__all__" else name)] = messages[0] if messages else "Invalid value."
+    return _Invalid(fields)
+
+
+def _private(key):
+    return has_scope(key, ApiKey.Scope.CONTENT_WRITE)
+
+
+# ---------------------------------------------------------------------------
+# Saved sponsors
+# ---------------------------------------------------------------------------
+
+
+@_endpoint(CONTENT, ("GET", "POST"), read_scopes=CONTENT_READ)
+def sponsor_list(request, key, body):
+    if request.method == "GET":
+        private = _private(key)
+        rows = Sponsor.objects.select_related("logo_image", "logo_dark_image").order_by("name")[:500]
+        return 200, {"results": [serialize_sponsor(s, private=private) for s in rows]}
+    values = _parse(body, SPONSOR_FIELDS, required=("name", "slug"))
+    try:
+        sponsor, _ = sponsors.save_sponsor(_model_values(values, SPONSOR_FIELDS), api_key=key)
+    except sponsors.SponsorErrors as exc:
+        raise _invalid(exc, SPONSOR_FIELDS)
+    return 201, serialize_sponsor(sponsor)
+
+
+@_endpoint(CONTENT, ("GET", "PATCH", "DELETE"), read_scopes=CONTENT_READ)
+def sponsor_detail(request, key, body, slug):
+    sponsor = Sponsor.objects.filter(slug=slug).first()
+    if sponsor is None:
+        raise _Invalid({}, "Not found.", status=404, code="not_found")
+    if request.method == "GET":
+        return 200, serialize_sponsor(sponsor, private=_private(key))
+    if request.method == "DELETE":
+        try:
+            sponsors.delete_sponsor(sponsor, api_key=key)
+        except ValidationError as exc:
+            raise _conflict(exc.messages[0])
+        return 204, None
+    values = _parse(body, SPONSOR_FIELDS)
+    data = {model: getattr(sponsor, model) for _camel, (model, _kind) in SPONSOR_FIELDS.items()}
+    data.update(_model_values(values, SPONSOR_FIELDS))
+    try:
+        sponsor, _ = sponsors.save_sponsor(data, api_key=key, instance=sponsor)
+    except sponsors.SponsorErrors as exc:
+        raise _invalid(exc, SPONSOR_FIELDS)
+    return 200, serialize_sponsor(Sponsor.objects.get(pk=sponsor.pk))
+
+
+# ---------------------------------------------------------------------------
+# Tiers
+# ---------------------------------------------------------------------------
+
+
+@_endpoint(CONTENT, ("GET", "POST"), read_scopes=CONTENT_READ)
+def tier_list(request, key, body):
+    if request.method == "GET":
+        return 200, {"results": [serialize_tier(t) for t in SponsorTier.objects.all()]}
+    values = _parse(body, TIER_FIELDS, required=("name", "slug"))
+    data = {"rank": 10, "logo_size": SponsorTier.LogoSize.MEDIUM, "placements": [], **_model_values(values, TIER_FIELDS)}
+    try:
+        tier = sponsors.save_tier(data, api_key=key)
+    except sponsors.SponsorErrors as exc:
+        raise _invalid(exc, TIER_FIELDS)
+    return 201, serialize_tier(tier)
+
+
+@_endpoint(CONTENT, ("GET", "PATCH", "DELETE"), read_scopes=CONTENT_READ)
+def tier_detail(request, key, body, slug):
+    tier = SponsorTier.objects.filter(slug=slug).first()
+    if tier is None:
+        raise _Invalid({}, "Not found.", status=404, code="not_found")
+    if request.method == "GET":
+        return 200, serialize_tier(tier)
+    if request.method == "DELETE":
+        try:
+            sponsors.delete_tier(tier, api_key=key)
+        except ValidationError as exc:
+            raise _conflict(exc.messages[0])
+        return 204, None
+    values = _parse(body, TIER_FIELDS)
+    data = {model: getattr(tier, model) for _camel, (model, _kind) in TIER_FIELDS.items()}
+    data.update(_model_values(values, TIER_FIELDS))
+    try:
+        tier = sponsors.save_tier(data, api_key=key, instance=tier)
+    except sponsors.SponsorErrors as exc:
+        raise _invalid(exc, TIER_FIELDS)
+    return 200, serialize_tier(tier)
+
+
+# ---------------------------------------------------------------------------
+# Sponsors on events
+# ---------------------------------------------------------------------------
+
+
+def _resolve_refs(values):
+    """Slugs in the input -> primary keys for the form."""
+    data = _model_values(values, EVENT_SPONSOR_FIELDS)
+    if "sponsor" in values:
+        sponsor = Sponsor.objects.filter(slug=values["sponsor"]).first()
+        if sponsor is None:
+            raise _Invalid({"sponsor": "Unknown sponsor slug."})
+        data["sponsor"] = sponsor.pk
+    if "tier" in values:
+        if values["tier"] in (None, ""):
+            data["tier"] = None
+        else:
+            tier = SponsorTier.objects.filter(slug=values["tier"]).first()
+            if tier is None:
+                raise _Invalid({"tier": "Unknown tier slug."})
+            data["tier"] = tier.pk
+    return data
+
+
+@_endpoint(CONTENT, ("GET", "POST"), read_scopes=CONTENT_READ)
+def event_sponsor_list(request, key, body, pk):
+    event = Event.objects.get(pk=pk)
+    if request.method == "GET":
+        counts = sponsors.click_counts(event)
+        return 200, {"results": [serialize_event_sponsor(es, counts.get(es.pk, 0)) for es in sponsors.event_sponsors(event)]}
+    values = _parse(body, EVENT_SPONSOR_FIELDS, required=("sponsor",))
+    try:
+        es = sponsors.attach(event, _resolve_refs(values), api_key=key)
+    except sponsors.SponsorErrors as exc:
+        raise _invalid(exc, EVENT_SPONSOR_FIELDS)
+    return 201, serialize_event_sponsor(es)
+
+
+@_endpoint(CONTENT, ("GET", "PATCH", "DELETE"), read_scopes=CONTENT_READ)
+def event_sponsor_detail(request, key, body, pk):
+    es = EventSponsor.objects.select_related("event", "sponsor", "tier").filter(pk=pk).first()
+    if es is None:
+        raise _Invalid({}, "Not found.", status=404, code="not_found")
+    if request.method == "GET":
+        return 200, serialize_event_sponsor(es, sponsors.click_counts(es.event).get(es.pk, 0))
+    if request.method == "DELETE":
+        sponsors.detach(es, api_key=key)
+        return 204, None
+    values = _parse(body, EVENT_SPONSOR_FIELDS)
+    try:
+        es = sponsors.update_event_sponsor(es, _resolve_refs(values), api_key=key)
+    except sponsors.SponsorErrors as exc:
+        raise _invalid(exc, EVENT_SPONSOR_FIELDS)
+    return 200, serialize_event_sponsor(es, sponsors.click_counts(es.event).get(es.pk, 0))

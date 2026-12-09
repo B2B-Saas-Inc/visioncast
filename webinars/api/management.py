@@ -214,6 +214,7 @@ _KIND_SCHEMA = {
     "str_or_null": {"type": ["string", "null"]},
     "bool": {"type": "boolean"},
     "int": {"type": "integer"},
+    "int_or_null": {"type": ["integer", "null"]},
     "fold": {"type": ["integer", "null"], "enum": [0, 1, None]},
     "strlist": {"type": "array", "items": {"type": "string"}},
     "dict": {"type": "object", "additionalProperties": {"type": "string"}},
@@ -320,6 +321,8 @@ def _check_type(key, value, kind):
         ok = isinstance(value, bool)
     elif kind == "int":
         ok = isinstance(value, int) and not isinstance(value, bool)
+    elif kind == "int_or_null":
+        ok = value is None or (isinstance(value, int) and not isinstance(value, bool))
     elif kind == "fold":
         ok = value is None or (isinstance(value, int) and not isinstance(value, bool) and value in (0, 1))
     elif kind == "strlist":

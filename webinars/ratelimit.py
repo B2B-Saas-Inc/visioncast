@@ -28,6 +28,9 @@ LIMITS = {
     # client address, and per API key for server-side callers (a proxy serves many people).
     "paid_hold": (5, 600),
     "paid_hold_key": (300, 600),
+    # Counted sponsor clicks per client address and link (webinars.sponsors.click_redirect).
+    # Over the limit the visitor is still redirected; the click just isn't counted again.
+    "sponsor_click": (3, 600),
 }
 
 

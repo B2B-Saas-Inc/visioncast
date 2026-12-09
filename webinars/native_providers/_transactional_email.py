@@ -25,6 +25,7 @@ from django.core.exceptions import ValidationError
 
 from webinars import native_integrations as ni
 from webinars.email_html import _URL_IN_TEXT, to_html_fragment  # noqa: F401 (re-exported for providers)
+from webinars.sponsors import email_line
 from webinars.validation import validate_public_https_url
 
 EVENT_TYPES = (
@@ -70,9 +71,13 @@ PLACEHOLDERS = (
     "calendar_link",
     "recording_link",
     "event_url",
+    # "Brought to you by" lines for sponsors placed in emails; empty when there are none.
+    "sponsors",
 )
 # ``recording_link`` exists only for the recording message; elsewhere it is a validation error.
 RECORDING_ONLY = frozenset({"recording_link"})
+# Placeholders that can span lines: bodies only.
+MULTILINE = frozenset({"sponsors"})
 
 TEMPLATES = {
     "registration_created": (
@@ -82,14 +87,16 @@ TEMPLATES = {
         "When: {starts_at_local} ({timezone}).\n\n"
         "Join link: {join_link}\n\n"
         "Add it to your calendar: {calendar_link}\n\n"
-        "Event details: {event_url}",
+        "Event details: {event_url}\n\n"
+        "{sponsors}",
     ),
     "reminder_due": (
         "Reminder: {event_title} starts {starts_at_local}",
         "Hi {first_name},\n\n"
         "{event_title} starts {starts_at_local} ({timezone}).\n\n"
         "Join link: {join_link}\n\n"
-        "Event details: {event_url}",
+        "Event details: {event_url}\n\n"
+        "{sponsors}",
     ),
     "occurrence_rescheduled": (
         "New time for {event_title}",
@@ -110,26 +117,30 @@ TEMPLATES = {
         "Thanks for joining {event_title}",
         "Hi {first_name},\n\n"
         "Thank you for joining {event_title}.\n\n"
-        "Event details: {event_url}",
+        "Event details: {event_url}\n\n"
+        "{sponsors}",
     ),
     "attendance_no_show": (
         "Sorry we missed you at {event_title}",
         "Hi {first_name},\n\n"
         "We missed you at {event_title}. You can find more information here:\n\n"
-        "{event_url}",
+        "{event_url}\n\n"
+        "{sponsors}",
     ),
     "recording_published": (
         "Recording available: {event_title}",
         "Hi {first_name},\n\n"
         "The recording of {event_title} is now available:\n\n"
         "{recording_link}\n\n"
-        "Event details: {event_url}",
+        "Event details: {event_url}\n\n"
+        "{sponsors}",
     ),
     "follow_up_requested": (
         "Following up on {event_title}",
         "Hi {first_name},\n\n"
         "Thank you for your interest in {event_title}. Reply to this email if you have any questions.\n\n"
-        "Event details: {event_url}",
+        "Event details: {event_url}\n\n"
+        "{sponsors}",
     ),
 }
 
@@ -231,6 +242,8 @@ def template_problem(template, key, *, subject):
         if field is None:
             continue
         if field not in allowed or spec or conversion is not None:
+            return "placeholder"
+        if subject and field in MULTILINE:
             return "placeholder"
         used.append(field)
     return None
@@ -383,6 +396,7 @@ def values_for(key, facts, event_type, body):
         "join_link": join_link(occ, public),
         "calendar_link": calendar_url(occ) or public,
         "event_url": public,
+        "sponsors": email_line(event.get("sponsors")),
     }
     if key == "recording_published":
         link = _public_url(occ.get("recordingUrl"))
@@ -416,7 +430,8 @@ def render(cfg, facts, event_type, body):
     prefix = cfg.get("subject_prefix") or ""
     if prefix and SUBJECT_PREFIX.match(prefix):
         subject = _clean_text(f"{prefix} {subject}", 998)
-    text = body_template.format(**values)
+    # An empty placeholder (no sponsors) must not leave a run of blank lines or a trailing gap.
+    text = re.sub(r"\n{3,}", "\n\n", body_template.format(**values)).strip()
     rendered = {"key": key, "to": to, "subject": subject, "text": text, "html": to_html(text)}
     if len((subject + text + rendered["html"]).encode("utf-8")) > MAX_MESSAGE_BYTES:
         raise ni._Stop(ni.Outcome("dead", "send: payload_too_large"))
