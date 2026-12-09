@@ -350,6 +350,19 @@ export const INTEGRATIONS: Integration[] = [
       'Only explicitly mapped name, company, job title and webinar fields; no URLs are sent. Existing-email handling is unverified.',
     ],
   },
+  {
+    id: 'dub',
+    name: 'Dub',
+    category: 'marketing',
+    status: 'built',
+    summary: 'Count RSVPs from your Dub short links and partner links as Dub leads, and paid tickets as Dub sales.',
+    details: [
+      'The registration form picks up Dub’s click ID (the dub_id cookie from Dub’s analytics script, or ?dub_id=) only with advertising consent.',
+      'Each RSVP with a click ID becomes one Dub lead for that person; Dub never counts the same person twice for the same event name.',
+      'A paid ticket becomes a Dub sale with its amount, currency and order ID. Test-mode, refunded and disputed tickets are never sent.',
+      'Needs a Dub plan with conversion tracking; the request shapes are unverified against a real workspace.',
+    ],
+  },
   roadmap('marketo', 'Marketo', 'marketing', 'Leads and program membership in Marketo.'),
   roadmap(
     'hubspot-marketing',

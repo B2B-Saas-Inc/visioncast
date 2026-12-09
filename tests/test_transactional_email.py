@@ -67,9 +67,13 @@ def render(event_type="registration.created", b=None, cfg=None, attendance=None)
 # --- registry extension ---------------------------------------------------------
 
 
+# Added later with their own event types and data groups (tests/test_native_dub.py covers Dub's).
+OWN_EVENT_PROVIDERS = ("dub",)
+
+
 def test_defaults_unchanged_for_every_existing_provider():
     for provider, _label in ni.PROVIDER_CHOICES:
-        if not provider or provider in EMAIL_PROVIDERS:
+        if not provider or provider in EMAIL_PROVIDERS or provider in OWN_EVENT_PROVIDERS:
             continue
         assert ni.supported_event_types(provider) == ni.NATIVE_EVENT_TYPES, provider
         assert ni.required_groups(provider) == ni.REQUIRED_GROUPS, provider

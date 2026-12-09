@@ -1662,6 +1662,8 @@ def _preview(provider, credentials, event_type):
             steps = None
         if provider in REGISTRY:
             module = REGISTRY[provider]
+            if hasattr(module, "preview_sample"):
+                module.preview_sample(sample)
             ctx = _PreviewContext(getattr(module, "preview_response", None))
             module.run(ctx, base, cfg, secrets, facts, event_type, sample)
         elif steps is not None:
@@ -1690,6 +1692,7 @@ def _preview(provider, credentials, event_type):
 # ``ANALYTICS`` (requires Analytics consent), ``NEEDS_REQUEST_TRANSPORT``, ``PER_DESTINATION_HOST``,
 # ``SECRET_HEADERS``, ``CUSTOM_ID_FIELD``, ``ORG_TARGET``, ``validate_extra(...)``,
 # ``preview_response(step, method, url, payload)`` (fake read responses for the redacted preview),
+# ``preview_sample(sample)`` (adds synthetic data the module needs to the preview's sample body),
 # ``EVENT_TYPES`` (the event types the module accepts instead of ``NATIVE_EVENT_TYPES``) and
 # ``REQUIRED_GROUPS`` (instead of the default identity/registration/event). ``validate``,
 # ``check_send_policy`` and the studio event-type list read them through ``supported_event_types``

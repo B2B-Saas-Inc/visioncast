@@ -98,6 +98,16 @@ test('advertising consent only: ad IDs, no page URL / GA', () => {
   assert.equal(a.referrer, undefined);
 });
 
+test('Dub click ID: dub_id cookie and query parameter with advertising consent only', () => {
+  const ctx = { search: '?dub_id=fromQuery1', href: '', referrer: '', cookie: 'other=1; dub_id=cm3w8x2abc' };
+  const a = i.buildAttribution(ctx, { analytics: false, advertising: true });
+  assert.deepEqual(a.identifiers, { dubClickId: 'cm3w8x2abc' });
+  assert.deepEqual(a.parameters, { dub_id: 'fromQuery1' });
+  const none = i.buildAttribution(ctx, { analytics: true, advertising: false });
+  assert.deepEqual(none.identifiers, {});
+  assert.equal(none.parameters.dub_id, undefined);
+});
+
 test('unsubstituted ValueTrack and oversized/blank values are dropped', () => {
   assert.equal(i.isPopulated('{keyword}'), false);
   assert.equal(i.isPopulated('{{campaign}}'), false);
@@ -428,10 +438,10 @@ test('collected parameters are a subset of the server allowlist', () => {
   const server = new Set([
     'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id',
     'campaignid', 'adgroupid', 'keyword', 'matchtype', 'network', 'device', 'creative', 'placement', 'targetid', 'loc_physical_ms',
-    'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'twclid', 'ScCid', 'rdt_cid',
+    'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'twclid', 'ScCid', 'rdt_cid', 'dub_id',
   ]);
   for (const p of i.ANALYTICS_PARAMS.concat(i.ADVERTISING_PARAMS)) assert.ok(server.has(p), p);
-  const serverIds = new Set(['fbp', 'fbc', 'gaClientId', 'gclAw', 'gclAu', 'scid', 'rdtUuid', 'twclid']);
+  const serverIds = new Set(['fbp', 'fbc', 'gaClientId', 'gclAw', 'gclAu', 'scid', 'rdtUuid', 'twclid', 'dubClickId']);
   for (const d of i.IDENTIFIER_COOKIES) assert.ok(serverIds.has(d.key), d.key);
   const a = i.buildAttribution({ search: '?gad_source=1&utm_source_platform=x&utm_source=ok', href: '', referrer: '', cookie: '' }, { analytics: true, advertising: true });
   assert.deepEqual(a.parameters, { utm_source: 'ok' });

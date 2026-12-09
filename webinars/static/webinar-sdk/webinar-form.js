@@ -46,6 +46,8 @@
     'twclid', // X
     'ScCid', // Snap
     'rdt_cid', // Reddit
+    'dub_id', // Dub (dub.co) click ID, when Dub's analytics script is not on the page
+    'dub_id', // Dub (dub.co) click ID, when Dub's analytics script is not on the page
     'campaignid', 'adgroupid', 'keyword', 'matchtype', 'network', 'device', 'creative', 'placement', 'targetid',
     'loc_physical_ms'
   ];
@@ -58,7 +60,9 @@
     { cookie: '_fbc', key: 'fbc', purpose: 'advertising' },
     { cookie: '_twclid', key: 'twclid', purpose: 'advertising' },
     { cookie: '_scid', key: 'scid', purpose: 'advertising' },
-    { cookie: '_rdt_uuid', key: 'rdtUuid', purpose: 'advertising' }
+    { cookie: '_rdt_uuid', key: 'rdtUuid', purpose: 'advertising' },
+    // Dub (dub.co): set by Dub's analytics script from ?dub_id= (or a resolved ?via= partner link).
+    { cookie: 'dub_id', key: 'dubClickId', purpose: 'advertising' }
   ];
   var MAX_PARAM_LENGTH = 256; // server MAX_VALUE_LENGTH
   var IDENTIFIER_RE = /^[A-Za-z0-9._~:|%\-]{1,256}$/;

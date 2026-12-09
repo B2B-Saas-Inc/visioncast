@@ -564,7 +564,7 @@ Collected only at submit time, and only with consent.
 | Gate | Allowlisted URL parameters |
 |---|---|
 | analytics | `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content`, `utm_id`, `utm_source_platform`, `utm_creative_format`, `utm_marketing_tactic` |
-| advertising | `gclid`, `gbraid`, `wbraid`, `gad_source` (Google Ads); `fbclid` (Meta); `twclid` (X); `ScCid` (Snap); `rdt_cid` (Reddit); ValueTrack `campaignid`, `adgroupid`, `keyword`, `matchtype`, `network`, `device`, `creative`, `placement`, `targetid` |
+| advertising | `gclid`, `gbraid`, `wbraid`, `gad_source` (Google Ads); `fbclid` (Meta); `twclid` (X); `ScCid` (Snap); `rdt_cid` (Reddit); `dub_id` (Dub); ValueTrack `campaignid`, `adgroupid`, `keyword`, `matchtype`, `network`, `device`, `creative`, `placement`, `targetid` |
 
 - A value is kept only if it is populated: non-empty after trimming, 500
   characters or fewer, and without `{` or `}`. Unsubstituted ValueTrack or
@@ -595,6 +595,7 @@ Collected only at submit time, and only with consent.
 | `_twclid` | `twclid` | X click ID | advertising |
 | `_scid` | `scid` | Snap ID | advertising |
 | `_rdt_uuid` | `rdtUuid` | Reddit ID | advertising |
+| `dub_id` | `dubClickId` | Dub click ID, set by Dub's analytics script ([native-integrations.md](native-integrations.md#dub-rsvp-leads-and-paid-ticket-sales-checked-against-the-official-api-reference-no-workspace-used)) | advertising |
 
 Values must match `^[A-Za-z0-9._~:|%-]{1,256}$`. Any other value is dropped.
 
