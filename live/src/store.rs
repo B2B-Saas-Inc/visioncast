@@ -198,6 +198,10 @@ impl Store {
              CREATE TABLE IF NOT EXISTS deleted_rooms (
                id TEXT PRIMARY KEY,
                deleted_at INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS room_sponsors (
+               room TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+               data TEXT NOT NULL
              );",
         )?;
         Ok(Self { conn: Mutex::new(conn) })
@@ -231,6 +235,22 @@ impl Store {
         }
         tx.commit()?;
         Ok(removed)
+    }
+
+    /// Replaces the session's sponsors (already checked by `sponsors::clean`).
+    pub fn set_sponsors(&self, room: &str, list: &[crate::sponsors::Sponsor]) -> rusqlite::Result<()> {
+        let data = serde_json::to_string(list).unwrap_or_else(|_| "[]".into());
+        self.db().execute(
+            "INSERT INTO room_sponsors (room, data) VALUES (?1,?2) ON CONFLICT(room) DO UPDATE SET data=excluded.data",
+            params![room, data],
+        )?;
+        Ok(())
+    }
+
+    /// The session's sponsors, or none.
+    pub fn sponsors(&self, room: &str) -> rusqlite::Result<Vec<crate::sponsors::Sponsor>> {
+        let data: Option<String> = self.db().query_row("SELECT data FROM room_sponsors WHERE room=?1", [room], |r| r.get(0)).optional()?;
+        Ok(data.and_then(|d| serde_json::from_str(&d).ok()).unwrap_or_default())
     }
 
     pub fn room_deleted_at(&self, id: &str) -> rusqlite::Result<Option<i64>> {

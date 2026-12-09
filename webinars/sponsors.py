@@ -132,11 +132,18 @@ class EventSponsorForm(forms.ModelForm):
     class Meta:
         model = EventSponsor
         fields = ("sponsor", "tier", "position", "placements", "link_url", "cta_label", "lead_sharing",
-                  "price_minor", "currency")
+                  "price_minor", "currency", "contract_status", "contract_signed_on", "contract_url")
 
     def clean(self):
         data = super().clean()
         _check_https(self, "link_url")
+        _check_https(self, "contract_url")
+        if data.get("contract_status") != "signed":
+            data["contract_signed_on"] = None
+        elif not data.get("contract_signed_on"):
+            from django.utils import timezone
+
+            data["contract_signed_on"] = timezone.localdate()
         try:
             data["placements"] = clean_placements(data.get("placements"))
         except ValidationError as exc:
@@ -273,13 +280,16 @@ def _event_sponsor_data(es):
         "lead_sharing": es.lead_sharing,
         "price_minor": es.price_minor,
         "currency": es.currency,
+        "contract_status": es.contract_status,
+        "contract_signed_on": es.contract_signed_on,
+        "contract_url": es.contract_url,
     }
 
 
 def attach(event, data, *, user=None, api_key=None):
     """Put a saved sponsor on ``event``. ``data`` uses model field names (``sponsor``/``tier`` are
     primary keys). Without a price, the tier's default price is used. Raises ``SponsorErrors``."""
-    data = {"position": 0, "placements": [], "lead_sharing": False, **data}
+    data = {"position": 0, "placements": [], "lead_sharing": False, "contract_status": "none", **data}
     with transaction.atomic():
         event = Event.objects.select_for_update().get(pk=event.pk)
         form = EventSponsorForm(data=data, instance=EventSponsor(event=event))
@@ -435,6 +445,42 @@ def for_placement(event, placement):
     return out
 
 
+LIVE_PLACEMENTS = ("lobby", "live_room")
+MAX_LIVE_SPONSORS = 12
+
+
+def live_room_payload(event):
+    """Sponsors for a self-hosted live room (``visioncast-live``): those placed in the lobby or the
+    live room, in display order. Logos must be https; the live page allows exactly their origins."""
+    out = []
+    for es in event_sponsors(event):
+        placements = [p for p in es.effective_placements if p in LIVE_PLACEMENTS]
+        if not placements:
+            continue
+        sponsor = es.sponsor
+        logo, dark = sponsor.logo_src or "", sponsor.logo_dark_src or ""
+        out.append({
+            "name": sponsor.name[:120],
+            "logoUrl": logo if logo.startswith("https://") else "",
+            "logoDarkUrl": dark if dark.startswith("https://") else "",
+            "alt": sponsor.alt_text[:200],
+            "clickUrl": (click_url(es) or "") if (click_url(es) or "").startswith("https://") else "",
+            "impressionUrl": impression_url(es) if impression_url(es).startswith("https://") else "",
+            "size": es.tier.logo_size if es.tier_id else SponsorTier.LogoSize.MEDIUM,
+            "placements": placements,
+        })
+        if len(out) >= MAX_LIVE_SPONSORS:
+            break
+    return out
+
+
+def live_room_hash(payload):
+    import hashlib
+    import json
+
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def email_line(sponsors):
     """Plain-text sponsor block for attendee emails from the payload's ``event.sponsors``.
 
@@ -513,8 +559,8 @@ _PIXEL = (
 def impression_beacon(request, token):
     """``/s/<token>/view?p=<placement>``: count that a page showed the sponsor, answer a 1x1 GIF.
 
-    Counts GETs for the event page and the live room only (the waiting room counts its own
-    renders), at most a few per visitor and link every 10 minutes. Unknown links still get the
+    Counts GETs for the event page, the live server's lobby and the live room (VisionCast's own waiting
+    room counts its renders server-side), at most a few per visitor and link every 10 minutes. Unknown links still get the
     pixel, so the beacon can't be used to discover sponsors on draft events."""
     from webinars import sponsor_analytics
 
@@ -523,7 +569,7 @@ def impression_beacon(request, token):
         response["Allow"] = "GET, HEAD"
         return response
     placement = request.GET.get("p", "")
-    if request.method == "GET" and _TOKEN_RE.match(token or "") and placement in ("event_page", "live_room"):
+    if request.method == "GET" and _TOKEN_RE.match(token or "") and placement in ("event_page", "lobby", "live_room"):
         es_id = (
             EventSponsor.objects.filter(click_token=token, event__visibility__in=LISTED_VISIBILITIES)
             .values_list("pk", flat=True)

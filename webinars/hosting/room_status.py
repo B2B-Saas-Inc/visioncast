@@ -17,6 +17,9 @@ outside the window above too; a link made after the deletion is a new room and i
 
 A live server that doesn't answer is asked less and less often, and one session's failure never
 stops the others.
+
+The same sweep sends the event's lobby and live-room sponsors (``push_sponsors``) whenever they
+changed since the last send, so the live room shows the current list in the day before the session.
 """
 import logging
 from datetime import timedelta
@@ -99,6 +102,28 @@ def sync(occ, *, user=None, api_key=None, transport=None):
         unlinked = unlink_deleted(session.pk, user=user, api_key=api_key)
         return {"phase": "", "status": occ.status, "changed": "unlinked" if unlinked else ""}
     return apply(session.pk, occ.pk, outcome.data["phase"], user=user, api_key=api_key)
+
+
+def push_sponsors(session, *, transport=None):
+    """Send the event's lobby and live-room sponsors to the live server when they changed since the
+    last send. Returns True when it sent them. Raises ``ValidationError`` when the server refused."""
+    from webinars.sponsors import live_room_hash, live_room_payload
+
+    session = HostedSession.objects.select_related("occurrence__event", "account").get(pk=session.pk)
+    if session.state not in (HostedSession.State.LINKED, HostedSession.State.OUT_OF_DATE) or not session.external_id:
+        return False
+    payload = live_room_payload(session.occurrence.event)
+    digest = live_room_hash(payload)
+    if digest == session.sponsors_synced_hash:
+        return False
+    _s, adapter, secrets = _session(session.occurrence)
+    outcome = adapter.live_api(session.account.config or {}, secrets, "sponsors", "PUT",
+                               f"/rooms/{session.external_id}/sponsors", {"sponsors": payload},
+                               transport=transport or base.default_transport)
+    if outcome.kind != "succeeded":
+        raise ValidationError({"action": [f"Your live server didn't take the sponsors ({outcome.error})."]})
+    HostedSession.objects.filter(pk=session.pk).update(sponsors_synced_hash=digest)
+    return True
 
 
 def unlink_deleted(session_pk, *, deleted_at=None, user=None, api_key=None, now=None):
@@ -195,6 +220,11 @@ def sweep(limit=5, transport=None):
             HostedSession.objects.filter(pk=session.pk).update(
                 room_phase_attempts=attempts, room_phase_next_at=now + min(POLL * (2 ** min(attempts, 6)), MAX_BACKOFF),
             )
+            continue
+        try:
+            push_sponsors(session, transport=transport)
+        except Exception as exc:  # An older live server without sponsors must not stop the status sync.
+            logger.warning("Sponsors could not be sent to a live room: %s", type(exc).__name__)
     return changed
 
 

@@ -38,6 +38,20 @@
     </table>
     <p class="help">Shown counts the waiting room and the pages that report views. Emails aren't counted as shown. Clicks count at most 3 per visitor every 10 minutes. Attendance is as recorded by the organiser.</p>
 
+    {% if deliverables %}
+    <h2>What we agreed</h2>
+    <table class="report-table">
+      <thead><tr><th scope="col">Deliverable</th><th scope="col">Status</th><th scope="col">Date</th></tr></thead>
+      <tbody>
+      {% for d in deliverables %}
+        <tr><th scope="row">{{ d.title }}{% if d.proof_url %} · <a href="{{ d.proof_url }}" rel="noopener noreferrer" target="_blank">proof</a>{% endif %}</th>
+            <td>{{ d.get_status_display }}</td>
+            <td>{% if d.delivered_at %}{{ d.delivered_at|date:"j M Y" }}{% elif d.due_on %}due {{ d.due_on|date:"j M Y" }}{% else %}–{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
     <h2>Downloads</h2>
     <p>
       <a class="btn" href="/sponsor-report/{{ token }}/metrics.csv" rel="noreferrer">Metrics (CSV)</a>

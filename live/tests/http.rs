@@ -2370,3 +2370,39 @@ async fn ending_finishes_even_if_the_browser_goes_away_halfway() {
     let state = c.snapshot(&host, CLIENT).await["state"].clone();
     assert_eq!((state["phase"].as_str(), state["recording"].as_bool()), (Some("ended"), Some(false)));
 }
+
+#[tokio::test]
+async fn sponsors_are_stored_shown_to_attendees_and_allowed_by_the_page_csp() {
+    let c = ctx(false);
+    let body = json!({"sponsors": [
+        {"name": "Acme Cloud", "logoUrl": "https://webinars.example.org/media/covers/acme.png", "alt": "Acme logo",
+         "clickUrl": "https://webinars.example.org/s/tok123456", "impressionUrl": "https://webinars.example.org/s/tok123456/view",
+         "size": "large", "placements": ["lobby", "live_room"]},
+        {"name": "Page Only", "placements": ["event_page"]}
+    ]});
+    assert_eq!(c.v1("PUT", &format!("/v1/rooms/{ROOM}/sponsors"), Some(body.clone())).await.0, StatusCode::NOT_FOUND);
+    c.room(1).await;
+    let (status, out) = c.v1("PUT", &format!("/v1/rooms/{ROOM}/sponsors"), Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(out["sponsors"], 1);
+    let (_, stored) = c.v1("GET", &format!("/v1/rooms/{ROOM}/sponsors"), None).await;
+    assert_eq!(stored["sponsors"][0]["name"], "Acme Cloud");
+
+    let bad = json!({"sponsors": [{"name": "X", "logoUrl": "http://insecure.example.org/x.png", "placements": ["lobby"]}]});
+    assert_eq!(c.v1("PUT", &format!("/v1/rooms/{ROOM}/sponsors"), Some(bad)).await.0, StatusCode::BAD_REQUEST);
+    let sneaky = json!({"sponsors": [{"name": "X", "placements": ["lobby"], "script": "alert(1)"}]});
+    assert_eq!(c.v1("PUT", &format!("/v1/rooms/{ROOM}/sponsors"), Some(sneaky)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let attendee = c.attendee_path("p1").await;
+    let (status, info, _) = c.call("GET", &format!("{attendee}/info"), None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(info["sponsors"][0]["impressionUrl"], "https://webinars.example.org/s/tok123456/view");
+
+    let res = c.app.clone().oneshot(Request::get(format!("/{ROOM}/lobby")).body(Body::empty()).unwrap()).await.unwrap();
+    let csp = res.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_string();
+    assert!(csp.contains("img-src 'self' data: blob: https://webinars.example.org;"), "{csp}");
+    // Sessions without sponsors keep the plain policy.
+    c.v1("PUT", &format!("/v1/rooms/{ROOM}/sponsors"), Some(json!({"sponsors": []}))).await;
+    let res = c.app.clone().oneshot(Request::get(format!("/{ROOM}")).body(Body::empty()).unwrap()).await.unwrap();
+    assert!(res.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("img-src 'self' data: blob:;"));
+}

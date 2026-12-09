@@ -272,6 +272,12 @@ def _audience(event):
             "noShow": agg["no_show"]}
 
 
+def deliverable_row(item):
+    from webinars.sponsor_deliverables import serialize
+
+    return serialize(item, private=False)
+
+
 def report(es):
     """Metrics for one sponsor on one event (see the module docstring for definitions)."""
     impressions = {p: 0 for p in IMPRESSION_PLACEMENTS}
@@ -308,6 +314,7 @@ def report(es):
         "ctr": {**ctr, "total": round(shown_clicks / total_impressions, 4) if total_impressions else None},
         "leadSharing": es.lead_sharing,
         "leads": lead_count(es),
+        "deliverables": [deliverable_row(d) for d in es.deliverables.all()],
         "daily": [{"day": day, **values} for day, values in sorted(by_day.items())],
         "generatedAt": _iso(timezone.now()),
     }

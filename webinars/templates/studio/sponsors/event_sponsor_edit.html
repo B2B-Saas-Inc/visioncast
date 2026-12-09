@@ -6,6 +6,7 @@
 {% if errors %}<div class="error-summary" role="alert" tabindex="-1" autofocus><h2>Please fix the following before saving</h2><p>Check the highlighted fields.</p></div>{% endif %}
 {% if readonly %}<p class="callout" role="note">Your role can view this sponsor placement but not change it.</p>{% endif %}
 <div class="layout-split">
+  <div class="stack">
   <form method="post" class="panel" novalidate>
     {% csrf_token %}
     <div class="panel-body">
@@ -17,6 +18,62 @@
     </div>
     {% if not readonly %}<div class="panel-foot form-actions" style="margin-top:0"><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
   </form>
+  <section class="panel" aria-labelledby="deliverables-title">
+    <div class="panel-head"><h2 id="deliverables-title">Contract and deliverables</h2>
+      {% if deliverable_summary.total %}<span class="badge">{{ deliverable_summary.delivered }} of {{ deliverable_summary.total }} delivered{% if deliverable_summary.overdue %} · {{ deliverable_summary.overdue }} overdue{% endif %}</span>{% endif %}</div>
+    <div class="panel-body stack">
+      <form method="post" action="{% url 'studio:event-sponsor-contract' es.pk %}" class="grid-2" novalidate>
+        {% csrf_token %}
+        <div class="field"><label class="label" for="id_contract_status">Contract</label>
+          <select class="select" id="id_contract_status" name="contract_status"{% if readonly %} disabled{% endif %}>{% for code, label in contract_statuses %}<option value="{{ code }}"{% if code == es.contract_status %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+        <div class="field"><label class="label" for="id_contract_signed_on">Signed on <span class="optional">(when signed)</span></label>
+          <input class="input" type="date" id="id_contract_signed_on" name="contract_signed_on" value="{{ es.contract_signed_on|date:'Y-m-d' }}"{% if readonly %} disabled{% endif %}></div>
+        <div class="field" style="grid-column:1/-1"><label class="label" for="id_contract_url">Link to the contract <span class="optional">(optional)</span></label>
+          <input class="input" type="url" id="id_contract_url" name="contract_url" value="{{ es.contract_url }}" placeholder="https://"{% if readonly %} disabled{% endif %}>
+          <p class="help">Where you keep it, such as your e-signature tool. Never shown to the sponsor here.</p></div>
+        {% if not readonly %}<div class="form-actions" style="margin:0"><button class="btn btn-ghost btn-sm" type="submit">Save contract</button></div>{% endif %}
+      </form>
+      {% if deliverables %}
+        <ul class="list-rows">
+          {% for d in deliverables %}
+            <li>
+              <div class="grow">
+                <strong>{{ d.title }}</strong> <span class="small muted">{{ d.get_kind_display }}</span>
+                <p class="small muted" style="margin:0">{{ d.get_status_display }}{% if d.delivered_at %} {{ d.delivered_at|date:"j M Y" }}{% elif d.due_on %} · due {{ d.due_on|date:"j M Y" }}{% if d.due_on < today and d.status != "waived" %} <strong>(overdue)</strong>{% endif %}{% endif %}{% if d.proof_url %} · <a href="{{ d.proof_url }}" target="_blank" rel="noopener noreferrer">proof</a>{% endif %}</p>
+                {% if d.notes %}<p class="small" style="margin:0">{{ d.notes|linebreaksbr }}</p>{% endif %}
+              </div>
+              {% if can_edit_deliverables %}
+                <form method="post" action="{% url 'studio:sponsor-deliverable-edit' d.pk %}" style="display:flex;gap:0.5rem;align-items:center">{% csrf_token %}
+                  <label class="visually-hidden" for="id_d_status_{{ d.pk }}">Status of {{ d.title }}</label>
+                  <select class="select" id="id_d_status_{{ d.pk }}" name="status">{% for code, label in deliverable_statuses %}<option value="{{ code }}"{% if code == d.status %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+                  <button class="btn btn-ghost btn-sm" type="submit">Update</button>
+                </form>
+                <form method="post" action="{% url 'studio:sponsor-deliverable-edit' d.pk %}" data-confirm="Remove “{{ d.title }}”?">{% csrf_token %}<input type="hidden" name="action" value="delete"><button class="btn btn-ghost btn-sm" type="submit">Remove</button></form>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}<p class="help">Nothing tracked yet. Add what the contract promises beyond logo placements, such as a spoken mention, a speaking slot, a dedicated email or a lead list.</p>{% endif %}
+      {% if can_edit_deliverables %}
+        <details class="disclosure"{% if deliverable_errors %} open{% endif %}><summary>Add a deliverable</summary>
+          <form method="post" action="{% url 'studio:sponsor-deliverable-add' es.pk %}" novalidate>
+            {% csrf_token %}
+            {% include "studio/content/_field.html" with name="title" label="What was promised" error=deliverable_errors.title prefix="id_d_" maxlength=200 %}
+            <div class="grid-2">
+              <div class="field"><label class="label" for="id_d_kind">Kind</label>
+                <select class="select" id="id_d_kind" name="kind">{% for code, label in deliverable_kinds %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></div>
+              <div class="field"><label class="label" for="id_d_due_on">Due <span class="optional">(optional)</span></label>
+                <input class="input" type="date" id="id_d_due_on" name="due_on"></div>
+            </div>
+            {% include "studio/content/_field.html" with name="proof_url" label="Proof link" kind="url" error=deliverable_errors.proof_url optional=True prefix="id_d_" help="A recording timestamp, the post, the email in your archive. The sponsor sees this link on their report." %}
+            {% include "studio/content/_field.html" with name="notes" label="Notes" kind="textarea" optional=True prefix="id_d_" help="For your team only." %}
+            <div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Add</button></div>
+          </form>
+        </details>
+      {% endif %}
+    </div>
+  </section>
+  </div>
   <aside class="stack">
     <section class="panel" aria-labelledby="results-title">
       <div class="panel-head"><h2 id="results-title">Results</h2></div>

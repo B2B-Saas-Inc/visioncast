@@ -64,6 +64,7 @@ def report(request, token):
         "token": token,
         "total_ctr": None if data["ctr"]["total"] is None else f"{data['ctr']['total'] * 100:.1f}%",
         "occurrences": list(es.event.occurrences.order_by("starts_at")),
+        "deliverables": list(es.deliverables.all()),
     }
     return _private(TemplateResponse(request, "sponsor_report/report.html", ctx))
 

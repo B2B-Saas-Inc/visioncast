@@ -194,7 +194,7 @@ def test_beacon_counts_listed_events_only_and_always_answers_a_pixel(client, eve
         client.get(f"/s/{es.click_token}/view?p=event_page")
     row = SponsorImpression.objects.get(event_sponsor=es, placement="event_page")
     assert row.count == 3  # a few per visitor and link
-    client.get(f"/s/{es.click_token}/view?p=lobby")  # the waiting room counts its own renders
+    client.get(f"/s/{es.click_token}/view?p=emails")  # emails aren't counted as views
     client.get(f"/s/{es.click_token}/view")
     assert SponsorImpression.objects.filter(event_sponsor=es).count() == 1
     draft = make_event(form, visibility="draft")

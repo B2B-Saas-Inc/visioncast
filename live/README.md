@@ -144,6 +144,10 @@ A host or producer can override a single session from the room's Look tab, where
 
 The studio's own Brand page ([docs/branding.md](../docs/branding.md)) sets the name, colour and logo across the studio, the waiting room and every connected live server.
 
+## Sponsors
+
+VisionCast sends each room its sponsors ([docs/sponsors.md](../docs/sponsors.md#live-room)) with `PUT /v1/rooms/{room}/sponsors`. Attendees see them in a strip under the stage: sponsors placed in `lobby` before the session goes live, and those placed in `live_room` while it's live. Each logo links through VisionCast's tracked link and loads its view counter once per placement per page load. Only https logos and links are kept, at most 12 sponsors, and the attendee page's Content-Security-Policy allows images from exactly those origins. Deleting the room deletes the list.
+
 ## Broadcasting to other platforms
 
 Sends the stage to YouTube, Meta, X and LinkedIn over RTMP or RTMPS: the same picture as the audience's, with frames and layout.
@@ -296,6 +300,8 @@ Everything under `/v1` needs `Authorization: Bearer <LIVE_SERVICE_SECRET>`. All 
 |---|---|
 | `PUT /v1/rooms/{room}` `{title, startsAt, endsAt, autoRecord, slug, entryUrl}` | `{id, slug}` |
 | `GET /v1/rooms/{room}` | The room, with its `phase` (`not_live`, `live` or `ended`) and `liveSince`. `410 deleted` with `deletedAt` if it was deleted at `/admin` |
+| `PUT /v1/rooms/{room}/sponsors` `{sponsors: [{name, logoUrl, logoDarkUrl, alt, clickUrl, impressionUrl, size, placements}]}` | `{sponsors: <count kept>}`. An empty list clears them |
+| `GET /v1/rooms/{room}/sponsors` | `{sponsors}` |
 | `POST /v1/rooms/{room}/reopen` | An ended session back to not live. `409 on_air` while it's live |
 | `GET /v1/deleted-rooms` | `{rooms: [{id, deletedAt}]}`: sessions deleted at `/admin`, newest first, kept as long as `LIVE_RETENTION_DAYS`. Making a room again with `PUT` takes it off |
 | `POST /v1/rooms/{room}/tickets` `{identity}` | `{id, joinUrl}`, the same link every time |
