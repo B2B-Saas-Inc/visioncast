@@ -42,6 +42,7 @@ from webinars.models import (
     Occurrence,
     OrganizationExternalId,
     OutboxMessage,
+    TicketOrder,
 )
 
 SCHEMA_VERSION = "1"
@@ -63,6 +64,9 @@ EVENT_TYPES = (
     # (webinars/sponsor_analytics.py); ``registration.sponsorLeadSharing`` names them.
     "sponsor_lead.shared",
 )
+
+# A registration's ticket is its paid order (``paid_at`` set). A later refund shows in ``status``.
+TICKET_UNPAID_STATUSES = ("expired", "cancelled")
 
 ALWAYS_GROUPS = ("event", "delivery_metadata")
 DEFAULT_GROUPS = ("event", "registration", "delivery_metadata")
@@ -248,6 +252,28 @@ def _registration_group(registration):
         "updatedAt": _iso_utc(registration.updated_at),
         # Which sponsors this registrant agreed to share their details with (null: never asked).
         "sponsorLeadSharing": sponsor_analytics.consent_summary(registration),
+        # The paid ticket this registration came from (null when free): conversion revenue for
+        # destinations such as Dub (docs/tickets.md).
+        "ticket": _ticket(registration),
+    }
+
+
+def _ticket(registration):
+    order = (
+        TicketOrder.objects.filter(registration=registration, paid_at__isnull=False)
+        .exclude(status__in=TICKET_UNPAID_STATUSES)
+        .order_by("paid_at", "created_at")
+        .first()
+    )
+    if order is None:
+        return None
+    return {
+        "orderId": str(order.id),
+        "amountMinor": order.amount_minor,
+        "currency": order.currency,
+        "status": order.status,
+        "mode": order.mode,
+        "paidAt": _iso_utc(order.paid_at),
     }
 
 

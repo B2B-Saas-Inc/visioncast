@@ -777,6 +777,14 @@ def _process(payload, capability, api_key, trusted, allow_started=False, *, req_
             person=person, registration=registration, touch_type=AttributionTouch.TouchType.FIRST_TOUCH, **touch_kwargs
         )
 
+    if fulfilling is not None:
+        # Link the paid order before the webhook snapshot is taken, so ``registration.ticket``
+        # (conversion revenue, e.g. a Dub sale) is in it. ``payments._fulfill`` saves the rest;
+        # an abort rolls this back with the registration.
+        TicketOrder.objects.filter(pk=fulfilling.pk).update(
+            registration=registration, paid_at=fulfilling.paid_at or timezone.now()
+        )
+
     if created:
         scheduling.create_reminders(registration)
         outbox.enqueue_event("registration.created", registration=registration, occurrence=occ)

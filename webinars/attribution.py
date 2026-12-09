@@ -9,7 +9,9 @@ MAX_VALUE_LENGTH = 256
 MAX_URL_LENGTH = 2000
 
 CLICK_ID_PARAMETERS = frozenset(
-    ["gclid", "gbraid", "wbraid", "fbclid", "msclkid", "ttclid", "twclid", "ScCid", "rdt_cid"]
+    ["gclid", "gbraid", "wbraid", "fbclid", "msclkid", "ttclid", "twclid", "ScCid", "rdt_cid",
+     # Dub (dub.co): the click ID Dub appends to the destination URL when conversion tracking is on.
+     "dub_id"]
 )
 CAMPAIGN_PARAMETERS = (
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id",
@@ -33,6 +35,8 @@ IDENTIFIER_ALIASES = {
     "scid": "scid", "_scid": "scid",
     "rdtUuid": "rdtUuid", "_rdt_uuid": "rdtUuid",
     "twclid": "twclid", "_twclid": "twclid",
+    # Dub click ID: first-party ``dub_id`` cookie set by Dub's analytics script (@dub/analytics).
+    "dubClickId": "dubClickId", "dub_id": "dubClickId",
 }
 # Consent purpose required per identifier.
 IDENTIFIER_PURPOSE = {
@@ -47,6 +51,7 @@ IDENTIFIER_PURPOSE = {
     "scid": "advertising",
     "rdtUuid": "advertising",
     "twclid": "advertising",
+    "dubClickId": "advertising",
 }
 
 # Any unexpanded ValueTrack/template placeholder ("{keyword}", "{{campaign}}", "abc{x}").

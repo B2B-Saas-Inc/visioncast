@@ -43,7 +43,7 @@ further deliveries.
 | `organization` | `externalIds: [{namespace, value, verified, source}]` (`browser` = unverified; `trusted_api` = verified) |
 | `consents` | `sms`, `analytics`, `advertising`: `{granted, disclosureVersion, recordedAt, withdrawnAt, source, serverVerified}` |
 | `attribution` | `firstTouch`, `registrationTouch`: `{parameters, identifiers, pageUrl, referrer, recordedAt}` (URLs stored without query/hash) |
-| `registration` | `id, status, attendance, formVersion, identityVerified, createdAt, updatedAt, sponsorLeadSharing` (`null`, or `{granted, sponsors[{id,name,slug}], disclosureVersion, recordedAt, withdrawnAt}`) |
+| `registration` | `id, status, attendance, formVersion, identityVerified, createdAt, updatedAt, sponsorLeadSharing` (`null`, or `{granted, sponsors[{id,name,slug}], disclosureVersion, recordedAt, withdrawnAt}`), `ticket` (`null` for a free RSVP, or the paid order `{orderId, amountMinor, currency, status, mode, paidAt}`; `status` shows a later refund, [tickets.md](tickets.md)) |
 | `event` | self-contained snapshot: `id, slug, title, summary, heroImageUrl, cardImageUrl, aida{attention,interest,decision,action}, learningOutcomes, hosts[], topics[], thankYou, cta, sponsors[] (public projection, [sponsors.md](sponsors.md)), revision, occurrence{id,startsAt,endsAt,timezone,status,icsUid,icsSequence,cancelledAt, recordingUrl?, managedRoomUrl? \| (joinUrl?, waitingRoomUrl?)}` |
 | `delivery_metadata` | `deliveryId, destinationId, destinationKind, eventType, createdAt, attempt` |
 | `mapped` | only when the destination has a `field_mapping` (see below) |
