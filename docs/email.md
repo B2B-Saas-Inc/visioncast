@@ -35,7 +35,7 @@ Limits: one recipient per call; PostHog's quota, sending allowance and suppressi
 
 | Event | Email |
 | --- | --- |
-| `registration.created` | Confirmation with the session time in the occurrence time zone, the join link, the calendar (ICS) link and the event page. |
+| `registration.created` | Confirmation: "Presented by" and the sponsor logos, the event's cover image and title, the session time in the occurrence time zone, and a button with an icon for each link: join, add to calendar (Google, Outlook, ICS), the event's optional share page, event details and each sponsor. |
 | `reminder.due` | Reminder with the time and join link (one per configured reminder offset). |
 | `occurrence.rescheduled` | New time, join link and calendar link. |
 | `occurrence.cancelled` | Cancellation notice (also sent to registrations that are themselves cancelled). |
@@ -43,7 +43,11 @@ Limits: one recipient per call; PostHog's quota, sending allowance and suppressi
 | `recording.published` | Recording link (only when the occurrence has a public https recording URL). |
 | `follow_up.requested` | Follow-up note inviting a reply. |
 
-Built-in plain-text templates are used unless the operator overrides the subject or body of a message in the studio; placeholders are a fixed allowlist (`{first_name}`, `{event_title}`, `{starts_at_local}`, `{timezone}`, `{duration_minutes}`, `{join_link}`, `{calendar_link}`, `{event_url}`, `{sponsors}` (body only, see [sponsors.md](sponsors.md)), and `{recording_link}` for the recording message), and the HTML part is generated from the text. No operator HTML and no marketing content.
+Built-in plain-text templates are used unless the operator overrides the subject or body of a message in the studio; placeholders are a fixed allowlist (`{first_name}`, `{event_title}`, `{starts_at_local}`, `{timezone}`, `{duration_minutes}`, `{join_link}`, `{calendar_link}`, `{event_url}`, `{presented_by}`, `{sponsors}`, `{calendar_options}` and `{share}` (the last three body only, see [sponsors.md](sponsors.md)), and `{recording_link}` for the recording message). No operator HTML and no marketing content.
+
+**HTML.** The confirmation with its built-in body is a designed layout (`webinars/email_layout.py`): tables and inline styles only, icons as 48px PNGs from this server's static files (`/static/email/icons/`, Lucide, ISC), no SVG, scripts or web fonts. Colours come from this install's brand ([branding.md](branding.md): the studio's Brand page or `BRAND_ACCENT`): buttons use the accent with text and icons that read on it, outlined buttons a shade dark enough for text, and the VisionCast default when no colour is set. Sponsor logos that are SVG fall back to the sponsor's name; the dark logo is swapped in where clients apply `prefers-color-scheme`. Every value from the CMS is escaped. PostHog receives the content block only (its template adds the brand header and footer); Resend and SES receive a full document with dark-mode styles. The plain-text part carries the same sections and links. Every other message, and a confirmation whose body the operator overrides, gets HTML generated from its text (paragraphs, line breaks, linked https URLs).
+
+**Share button.** An event can set a share page (`shareUrl`, with optional `shareLabel` and `shareMessage`; studio: *Confirmation email share button*), for example a giveaway page where registrants get a personal referral link. The confirmation shows it only when set. The URL must be https on `THANK_YOU_REDIRECT_HOSTS`, like the thank-you redirect.
 
 **Link rules.** The join link is the managed waiting-room URL (`/w/<code>/`) when the occurrence's room is on; the provider join link only when the room is off **and** the destination has *Include private links*; otherwise the public event page. The same `outbox.occurrence_links` policy as webhooks decides, at send time, so a room enabled after enqueue applies to queued reminders. Calendar links point at the public ICS endpoint; with the room on, the calendar entry's location and first line are the room URL too.
 

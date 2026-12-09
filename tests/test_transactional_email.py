@@ -142,7 +142,11 @@ def test_builtin_template_per_event(event_type, attendance, key, subject):
     assert message["text"].startswith("Hi Sample,\n\n")
     assert "https://webinars.example.com/api/v1/events/sample-webinar" in message["text"]
     assert "{" not in message["text"] and "{" not in message["subject"]
-    assert message["html"].startswith("<!DOCTYPE html>") and "<p>Hi Sample,</p>" in message["html"]
+    assert message["html"].startswith("<!DOCTYPE html>")
+    if key == "registration_created":  # the designed layout (tests/test_confirmation_email.py)
+        assert "Hi Sample, you&#8217;re registered." in message["html"] and message["fragment"] in message["html"]
+    else:
+        assert "<p>Hi Sample,</p>" in message["html"] and message["fragment"] is None
 
 
 def test_every_message_key_has_a_template_and_override_fields():
@@ -201,17 +205,19 @@ def test_managed_room_link_beats_provider_link():
     b = mail_body()
     b["event"]["occurrence"].update({"managedRoomUrl": f"{BASE_URL}/w/ROOMCODE/", "joinUrl": "https://zoom.example/j/PRIVATE"})
     message = render(b=b)
-    assert f"Join link: {BASE_URL}/w/ROOMCODE/" in message["text"] and "PRIVATE" not in message["text"] and "PRIVATE" not in message["html"]
+    assert f"Join the session: {BASE_URL}/w/ROOMCODE/" in message["text"] and f'href="{BASE_URL}/w/ROOMCODE/"' in message["html"]
+    assert "PRIVATE" not in message["text"] and "PRIVATE" not in message["html"]
 
 
 def test_provider_join_link_only_when_present_in_refiltered_body():
     b = mail_body()
     b["event"]["occurrence"]["joinUrl"] = "https://zoom.example/j/PRIVATE"
-    assert "Join link: https://zoom.example/j/PRIVATE" in render(b=b)["text"]
+    assert "Join the session: https://zoom.example/j/PRIVATE" in render(b=b)["text"]
     b = mail_body()
     b["event"]["occurrence"]["waitingRoomUrl"] = "https://zoom.example/w/WAIT"
     message = render(b=b)
-    assert "WAIT" not in message["text"] and f"Join link: {BASE_URL}/api/v1/events/sample-webinar" in message["text"]
+    assert "WAIT" not in message["text"] and f"Join the session: {BASE_URL}/api/v1/events/sample-webinar" in message["text"]
+    assert "WAIT" not in message["html"]
 
 
 @pytest.mark.parametrize("link", ["http://zoom.example/j/x", "javascript:alert(1)", "https://zoom.example/j/x y", 42, ""])
@@ -219,8 +225,8 @@ def test_non_https_links_fall_back_to_the_event_url(link):
     b = mail_body()
     b["event"]["occurrence"]["joinUrl"] = link
     message = render(b=b)
-    assert f"Join link: {BASE_URL}/api/v1/events/sample-webinar" in message["text"]
-    assert "zoom.example" not in message["text"] and "javascript" not in message["html"]
+    assert f"Join the session: {BASE_URL}/api/v1/events/sample-webinar" in message["text"]
+    assert "zoom.example" not in message["text"] and "zoom.example" not in message["html"] and "javascript" not in message["html"]
 
 
 def test_event_url_uses_public_template_when_configured(settings):

@@ -50,6 +50,27 @@ def validate_public_https_url(url):
     _parse_https(url)
 
 
+def validate_share_url(url):
+    """Validate an event's share page (confirmation email button): the thank-you redirect rules,
+    https and host on ``THANK_YOU_REDIRECT_HOSTS``, since both point at the event's own site."""
+    try:
+        validate_thank_you_url(url)
+    except ValidationError as exc:
+        if exc.code == "host_not_allowed":
+            raise ValidationError("Share link host is not on the allowlist (THANK_YOU_REDIRECT_HOSTS).", code="host_not_allowed") from None
+        raise
+
+
+def validate_share_message(value):
+    """The line above the share button: one line of plain text, no markup."""
+    if not value:
+        return
+    if any(ord(c) < 0x20 or 0x7F <= ord(c) < 0xA0 or c in "\u2028\u2029" for c in value):
+        raise ValidationError("Keep the share message to one line without control characters.", code="invalid")
+    if any(c in "<>`" for c in value):
+        raise ValidationError("The share message can't contain <, > or `.", code="invalid")
+
+
 def validate_thank_you_url(url):
     """Validate a thank-you redirect: https and host on ``THANK_YOU_REDIRECT_HOSTS``."""
     host = _parse_https(url)

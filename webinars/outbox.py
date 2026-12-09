@@ -345,6 +345,8 @@ def _event_group(occurrence, include_private_links):
         "topics": [{"name": t.name, "slug": t.slug} for t in event.topics.all().order_by("name")],
         "thankYou": thank_you,
         "cta": event.cta,
+        # Confirmation email share button (``Event.share``): ``{"url", "label", "message"}`` or null.
+        "share": event.share,
         # Public sponsor projection (webinars/sponsors.py): attendee emails render it.
         "sponsors": public_sponsors(event),
         "revision": event.revision,

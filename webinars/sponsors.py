@@ -481,26 +481,60 @@ def live_room_hash(payload):
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+MAX_EMAIL_SPONSORS = 10
+
+
+def _email_text(value, limit):
+    return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]+", " ", str(value or ""))).strip()[:limit]
+
+
+def email_sponsors(sponsors):
+    """Sponsors placed in ``emails`` from the payload's ``event.sponsors``, in display order:
+    ``{"name", "href", "cta", "tagline", "logo", "logoDark"}`` with one-line text. ``href`` is the
+    tracked link with ``p=emails`` (or None); logos are the raw payload objects, checked by the
+    caller that renders them."""
+    out = []
+    for item in sponsors or []:
+        if not isinstance(item, dict) or "emails" not in (item.get("placements") or []):
+            continue
+        name = _email_text(item.get("name"), 120)
+        if not name:
+            continue
+        link = item.get("clickUrl")
+        href = None
+        if isinstance(link, str) and link.startswith("https://") and not re.search(r"\s", link):
+            href = f"{link}{'&' if '?' in link else '?'}p=emails"
+        out.append({
+            "name": name,
+            "href": href,
+            "cta": _email_text(item.get("ctaLabel"), 60) or f"Visit {name}",
+            "tagline": _email_text(item.get("tagline"), 160),
+            "logo": item.get("logo") if isinstance(item.get("logo"), dict) else None,
+            "logoDark": item.get("logoDark") if isinstance(item.get("logoDark"), dict) else None,
+        })
+        if len(out) >= MAX_EMAIL_SPONSORS:
+            break
+    return out
+
+
 def email_line(sponsors):
     """Plain-text sponsor block for attendee emails from the payload's ``event.sponsors``.
 
     Only sponsors placed in ``emails``. Each line carries the tracked link (``p=emails``) when the
     sponsor has one. Empty string when there's nothing to show, so templates collapse the gap."""
-    lines = []
-    for item in sponsors or []:
-        if not isinstance(item, dict) or "emails" not in (item.get("placements") or []):
-            continue
-        name = re.sub(r"[\x00-\x1f\x7f]+", " ", str(item.get("name") or "")).strip()[:120]
-        if not name:
-            continue
-        link = item.get("clickUrl")
-        if isinstance(link, str) and link.startswith("https://") and not re.search(r"\s", link):
-            lines.append(f"{name}: {link}{'&' if '?' in link else '?'}p=emails")
-        else:
-            lines.append(name)
+    lines = [f"{s['name']}: {s['href']}" if s["href"] else s["name"] for s in email_sponsors(sponsors)]
     if not lines:
         return ""
-    return "Brought to you by:\n" + "\n".join(lines[:10])
+    return "Brought to you by:\n" + "\n".join(lines)
+
+
+def email_presented_by(sponsors):
+    """One line naming the email sponsors (``Presented by A and B``), or ``""``."""
+    names = [s["name"] for s in email_sponsors(sponsors)]
+    if not names:
+        return ""
+    joined = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"Presented by {joined}"
 
 
 # ---------------------------------------------------------------------------

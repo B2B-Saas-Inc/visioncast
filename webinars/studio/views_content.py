@@ -32,6 +32,7 @@ from webinars.models import (
     ApiKey,
     CheckIn,
     DEFAULT_CONFIRM_LABEL,
+    DEFAULT_SHARE_LABEL,
     DEFAULT_REGISTER_LABEL,
     Destination,
     Event,
@@ -97,6 +98,9 @@ EVENT_LABELS = {
     "thank_you_mode": "After registering",
     "thank_you_message": "Thank-you message",
     "thank_you_url": "Redirect URL",
+    "share_url": "Share link",
+    "share_label": "Share button text",
+    "share_message": "Share message",
     "visibility": "Visibility",
 }
 SESSION_LABELS = {
@@ -523,7 +527,7 @@ def _event_values_from_post(post, event):
     fields = (
         "internal_name", "slug", "public_title", "summary", "hero_image_url", "card_image_url", "attention", "interest",
         "decision", "action", "form_version", "thank_you_mode", "thank_you_url", "thank_you_message",
-        "register_label", "confirm_label",
+        "register_label", "confirm_label", "share_url", "share_label", "share_message",
     )
     values = {f: post.get(f, "") for f in fields}
     values["learning_outcomes"] = [o for o in post.getlist("learning_outcomes")]
@@ -610,6 +614,7 @@ def _render_editor(request, event, *, values=None, errors=None, session_values=N
             "cover_max_side": covers.MAX_DIMENSION,
             "default_register_label": DEFAULT_REGISTER_LABEL,
             "default_confirm_label": DEFAULT_CONFIRM_LABEL,
+            "default_share_label": DEFAULT_SHARE_LABEL,
             **_sponsor_panel(event, user),
         },
         status=status,

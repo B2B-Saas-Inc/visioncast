@@ -355,7 +355,7 @@ def test_preview_redacts_key_and_shows_rendered_message():
     assert call["url"] == SEND_URL and call["headers"]["Authorization"] == ni.REDACTED
     assert KEY not in repr(call)
     assert call["body"]["subject"] == "[Example] You're registered: Sample webinar"
-    assert "Hi Sample," in call["body"]["text"] and "<p>Hi Sample,</p>" in call["body"]["html"]
+    assert "Hi Sample," in call["body"]["text"] and "Hi Sample, you&#8217;re registered." in call["body"]["html"]
     assert ni.preview_refusal("resend", RESEND) is None
 
 
@@ -439,7 +439,7 @@ def test_e2e_private_link_only_with_include_private_links(occurrence, transport)
     msg, _ = _claimed(occurrence, RESEND, include_private_links=True)
     _deliver(msg)
     sent = json.loads(transport.calls[0]["data"])
-    assert f"Join link: {JOIN_URL}" in sent["text"]
+    assert f"Join the session: {JOIN_URL}" in sent["text"] and f'href="{JOIN_URL}"' in sent["html"]
 
 
 def test_e2e_managed_room_link_replaces_provider_link(occurrence, transport):
@@ -449,7 +449,8 @@ def test_e2e_managed_room_link_replaces_provider_link(occurrence, transport):
     msg, _ = _claimed(occurrence, RESEND, include_private_links=True)
     _deliver(msg)
     sent = json.loads(transport.calls[0]["data"])
-    assert "Join link: https://webinars.example.com/w/ROOMCODE1234/" in sent["text"] and JOIN_URL not in sent["text"]
+    assert "Join the session: https://webinars.example.com/w/ROOMCODE1234/" in sent["text"] and JOIN_URL not in sent["text"]
+    assert JOIN_URL not in sent["html"]
 
 
 def test_e2e_reminder_uses_the_occurrence_timezone(occurrence, transport):
