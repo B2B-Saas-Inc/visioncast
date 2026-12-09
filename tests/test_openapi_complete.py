@@ -109,7 +109,7 @@ def test_registration_request_is_structured(spec):
     props = req["properties"]
     for name in ("profile", "consents", "attribution"):
         assert _resolve(spec, props[name]).get("properties"), name
-    assert set(_resolve(spec, props["consents"])["properties"]) == {"sms", "analytics", "advertising"}
+    assert set(_resolve(spec, props["consents"])["properties"]) == {"sms", "analytics", "advertising", "sponsors"}
     assert set(_resolve(spec, props["attribution"])["properties"]) == {"parameters", "identifiers", "pageUrl", "referrer"}
     ext = props["organization"]["properties"]["externalIds"]["items"]
     assert set(ext["required"]) == {"namespace", "value"}

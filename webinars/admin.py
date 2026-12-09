@@ -58,6 +58,7 @@ EVENT_TYPES = [
     "attendance.checked_in",
     "follow_up.requested",
     "engagement.recorded",
+    "sponsor_lead.shared",
 ]
 
 _CUSTOM_KEY_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]{0,63}$")

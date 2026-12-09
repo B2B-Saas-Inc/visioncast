@@ -34,7 +34,7 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from webinars import native_integrations
+from webinars import native_integrations, sponsor_analytics
 from webinars.audit import audit
 from webinars.crypto import DecryptionError, decrypt_secret, sign_webhook
 from webinars.models import Destination, OutboxMessage, Person, Registration
@@ -239,6 +239,12 @@ def send_time_block_reason(message, destination):
         consents = registration_consents(registration)
     if not consents_satisfied(destination, person, consents):
         return "consent_not_granted"
+    if message.event_type == "sponsor_lead.shared" and person is not None:
+        # The registrant may have withdrawn sponsor sharing since this was queued.
+        registration = _message_registration(message, person)
+        record = sponsor_analytics.latest_consent(registration) if registration is not None else None
+        if record is None or not record.granted:
+            return "consent_not_granted"
     return None
 
 

@@ -417,3 +417,65 @@ def invoice_void(request, key, body, pk):
 @_endpoint(PAYMENTS, ("POST",))
 def invoice_mark_refunded(request, key, body, pk):
     return _invoice_action(key, body, pk, "refunded")
+
+
+# ---------------------------------------------------------------------------
+# Analytics, leads and the sponsor report link (webinars/sponsor_analytics.py)
+# ---------------------------------------------------------------------------
+
+REPORT_READ = CONTENT_READ + (ApiKey.Scope.REPORTING,)
+LEADS = (ApiKey.Scope.REPORTING,)
+REPORT_LINK_INPUT_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {"days": {"type": "integer", "minimum": 1, "maximum": 365,
+                            "description": "Days until the link expires. Default: 90 days after the event's last session ends."}},
+}
+
+
+def _event_sponsor_or_404(pk):
+    es = EventSponsor.objects.select_related("event", "sponsor", "tier").filter(pk=pk).first()
+    if es is None:
+        raise _Invalid({}, "Not found.", status=404, code="not_found")
+    return es
+
+
+@_endpoint(REPORT_READ, ("GET",))
+def event_sponsor_report(request, key, body, pk):
+    from webinars import sponsor_analytics
+
+    es = _event_sponsor_or_404(pk)
+    data = sponsor_analytics.report(es)
+    data["reportLink"] = {"active": sponsor_analytics.report_link_active(es), "expiresAt": _iso(es.report_expires_at)}
+    return 200, data
+
+
+@_endpoint(LEADS, ("GET",))
+def event_sponsor_leads(request, key, body, pk):
+    from webinars import sponsor_analytics
+    from webinars.audit import audit
+
+    es = _event_sponsor_or_404(pk)
+    if not es.lead_sharing:
+        raise _conflict("This sponsor doesn't have lead sharing on this event.")
+    rows = sponsor_analytics.leads(es)
+    audit("sponsor.leads_exported", api_key=key, obj=es, count=len(rows), via="api")
+    return 200, {"count": len(rows), "results": rows}
+
+
+@_endpoint(CONTENT, ("POST", "DELETE"))
+def event_sponsor_report_link(request, key, body, pk):
+    from webinars import sponsor_analytics
+
+    es = _event_sponsor_or_404(pk)
+    if request.method == "DELETE":
+        sponsor_analytics.revoke_report_link(es, api_key=key)
+        return 204, None
+    body = body if body is not None else {}
+    if not isinstance(body, dict) or set(body) - {"days"}:
+        raise _Invalid({"days": "Only days may be sent."})
+    days = body.get("days")
+    if days is not None and (isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 365):
+        raise _Invalid({"days": "A whole number from 1 to 365."})
+    url, expires = sponsor_analytics.issue_report_link(es, days=days, api_key=key)
+    return 201, {"url": url, "expiresAt": _iso(expires)}

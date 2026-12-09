@@ -2,7 +2,7 @@
 
 Put one or more sponsors on an event. Sponsors are saved once in a library and reused on any event. Each event shows its sponsors through the public API, the hosted waiting room and the attendee emails, and every sponsor link is a tracked link that counts clicks and adds UTM parameters.
 
-This page covers the library, tiers, sponsors on events, placements, logos, tracked links and billing through Stripe invoices. Analytics reports with CSV export, attendee consent for lead sharing, a sponsor report link, deliverables tracking and the live add-on's lobby and live room come in later releases.
+This page covers the library, tiers, sponsors on events, placements, logos, tracked links, billing through Stripe invoices, results with CSV export, attendee consent for lead sharing and the sponsor report link. Deliverables tracking and the live add-on's lobby and live room come in a later release.
 
 ## Concepts
 
@@ -34,6 +34,7 @@ This page covers the library, tiers, sponsors on events, placements, logos, trac
     "logoDark": null,
     "websiteUrl": "https://acme.example.org/",
     "clickUrl": "https://webinars.example.com/s/Xc9…",
+    "impressionUrl": "https://webinars.example.com/s/Xc9…/view",
     "ctaLabel": "Book a demo",
     "placements": ["event_page", "lobby", "emails"]
   }
@@ -42,7 +43,21 @@ This page covers the library, tiers, sponsors on events, placements, logos, trac
 
 Render the sponsors whose `placements` include the place you're drawing. Link the logo to `clickUrl` with `?p=<placement>` added (for example `?p=event_page`) so the click is counted for that placement, and use `rel="sponsored"`. Use `logoDark` on dark backgrounds when it isn't null. `width` and `height` are null for logos given as URLs.
 
+To count views, load `impressionUrl` with `?p=event_page` (or `?p=live_room`) where the logo is shown, for example as `<img src="…/view?p=event_page" alt="" width="1" height="1">`. It answers a 1x1 GIF and counts at most 3 views per visitor address and link every 10 minutes. Pages that don't load it simply show no views for that placement.
+
 Webhook payloads carry the same list in `event.sponsors`.
+
+When at least one sponsor on the event has lead sharing, the event also has `sponsorLeadSharing` (otherwise `null`):
+
+```json
+"sponsorLeadSharing": {
+  "disclosureVersion": "9b1c0e7d2a4f6e11",
+  "disclosureText": "Share my name, email address, company and job title with this event's sponsors (Acme Cloud) so they can contact me about their products and services. I can withdraw this at any time.",
+  "sponsors": ["Acme Cloud"]
+}
+```
+
+Show `disclosureText` next to an unticked checkbox on the registration form. See [Leads](#leads).
 
 ## Tracked links
 
@@ -53,9 +68,44 @@ Webhook payloads carry the same list in `event.sponsors`.
 * The hosted waiting room (`/w/<code>/`) shows a "Brought to you by" row with the logos of sponsors placed in `lobby`, sized by tier.
 * Transactional attendee emails (Resend, Amazon SES, PostHog email) get a `{sponsors}` placeholder, filled with a "Brought to you by:" block listing each sponsor placed in `emails` with its tracked link (`p=emails`). The built-in confirmation, reminder, thank-you, no-show, recording and follow-up messages end with it. It's empty when there are no such sponsors, and it can't be used in a subject.
 
+## Leads
+
+A sponsor with **lead sharing** on an event receives the details of registrants who agreed to share them, and nobody else.
+
+* **Asking.** The registration form shows `sponsorLeadSharing.disclosureText` next to an unticked checkbox and sends `consents.sponsors: {"granted": true|false, "disclosureVersion": "<sponsorLeadSharing.disclosureVersion>"}`. With the browser SDK, name the checkbox `consents.sponsors` and put the version in `data-disclosure-version`. The hosted waiting room's registration form asks on its own.
+* **Version.** The version is a hash of the lead-sharing sponsors and the text. A grant with any other version is refused with 400 (`consents.sponsors.disclosureVersion`), so nobody agrees to a list they weren't shown. A paid registration whose sponsor list changed during checkout is registered with nothing shared.
+* **Evidence.** Each answer is stored per registration (`SponsorLeadConsent`): granted or not, the text shown, its version, the sponsors it named, the time and the source. Answering no after yes records a withdrawal. Unverified submissions (an unknown browser using a known email) record nothing.
+* **Who is a lead.** A registration whose latest answer is yes and named this sponsor, that is still registered, verified, and whose person hasn't been erased. A sponsor added after someone agreed never gets that person.
+* **What's shared.** First and last name, email, company, job title, the session time, attendance, and when they registered and agreed. Never the phone number or answers to custom questions.
+* **Webhook.** `sponsor_lead.shared` goes to destinations subscribed to it when someone agrees, with `registration.sponsorLeadSharing` naming the sponsors. Use it to push leads to a CRM. It's cancelled before sending if they withdrew in the meantime.
+
+## Results
+
+Each sponsor on an event has these numbers (studio page, `GET …/report`, the report link and the metrics CSV):
+
+| Metric | Meaning |
+|---|---|
+| `audience` | Registered, cancelled, attended and no-show registrations on the event's sessions. Attendance as recorded; an RSVP is never counted as attendance. |
+| `impressions` | Times shown, per placement: the waiting room counts its own page loads, the event page and live room count through `impressionUrl`. At most 3 per visitor and link every 10 minutes. Emails aren't counted. |
+| `clicks` | Counted tracked-link clicks per placement, plus `link` for clicks without a placement. |
+| `ctr` | Clicks ÷ impressions per placement; `null` where nothing was counted as shown. The total uses only placements that count views. |
+| `leads` | Current leads ([Leads](#leads)); `null` without lead sharing. |
+| `daily` | Impressions and clicks per UTC day. |
+
+The metrics CSV has one row per number (`section,name,metric,value`). The leads CSV has `first_name, last_name, email, company, job_title, session_starts_at, attendance, registered_at, consented_at`. Cells that a spreadsheet would run as a formula start with `'`.
+
+## Report link
+
+A read-only page for the sponsor, without a studio login: `/sponsor-report/<token>`. It shows the audience, views, clicks and click rate per placement, with the metrics CSV, and the leads CSV when the sponsor has lead sharing.
+
+* Editors make it on the sponsor's page on the event (or `POST …/report-link`). The link is shown once; only its SHA-256 is stored. Making a new one stops the old one. **Turn off** (or `DELETE …/report-link`) ends it.
+* It expires 90 days after the event's last session ends, or after `days` (1 to 365) when given over the API.
+* Unknown, expired and revoked links are all 404. Pages are never cached or indexed and send no referrer. At most 60 requests per visitor address every 10 minutes.
+* Every leads download is audited (`sponsor.leads_exported`, `via: report_link`).
+
 ## Studio
 
-**Content → Sponsors** holds the library and the tiers. On an event's page, the **Sponsors** panel lists the event's sponsors with their click counts and adds a saved sponsor. Each sponsor on an event has its own page with its settings, clicks by placement, its tracked link and a remove button.
+**Content → Sponsors** holds the library and the tiers. On an event's page, the **Sponsors** panel lists the event's sponsors with their click counts and adds a saved sponsor. Each sponsor on an event has its own page with its settings, its results (views, clicks and click rate per placement, the audience and leads), CSV downloads, the report link, its tracked link and a remove button.
 
 | | Superuser / Administrator | Editor | Analyst |
 |---|---|---|---|
@@ -64,6 +114,9 @@ Webhook payloads carry the same list in `event.sponsors`.
 | Delete a saved sponsor (only when on no event) | Yes | No | No |
 | Add, change and delete tiers | Yes | No | No |
 | Add, change and remove sponsors on events | Yes | Yes | No |
+| Results and the metrics CSV | Yes | Yes | Yes |
+| Make or turn off a sponsor's report link | Yes | Yes | No |
+| Download leads (personal data) | Yes | No | No |
 
 A tier's `maxPerEvent` is checked when a sponsor is added or moved to that tier, under the event's row lock.
 
@@ -79,6 +132,9 @@ All need `content_write`; `GET` also accepts `config_read` (without contact fiel
 | GET, PATCH, DELETE | `/api/v1/manage/sponsor-tiers/<slug>` | DELETE is 409 while an event uses the tier. |
 | GET, POST | `/api/v1/manage/events/<id>/sponsors` | `sponsor`* (slug), `tier` (slug or null), `position`, `placements`, `linkUrl`, `ctaLabel`, `leadSharing`, `priceMinor`, `currency`. Without `priceMinor`, the tier's default price is copied. |
 | GET, PATCH, DELETE | `/api/v1/manage/event-sponsors/<id>` | The sponsor itself can't change; remove it and add the other one. |
+| GET | `/api/v1/manage/event-sponsors/<id>/report` | [Results](#results). Also accepts `reporting` keys. |
+| GET | `/api/v1/manage/event-sponsors/<id>/leads` | `reporting` only (personal data). 409 without lead sharing. Audited. |
+| POST, DELETE | `/api/v1/manage/event-sponsors/<id>/report-link` | POST `{"days"?: 1–365}` returns `{url, expiresAt}` once; DELETE turns it off. |
 
 Prices are integer minor units in one of the ticket currencies (`payments.CURRENCIES`), between 50 and 99,999,999. Logo uploads happen in the studio only.
 
@@ -134,4 +190,4 @@ Stripe calls are mocked in the tests. Like the paid ticket flow (R12 in [remaini
 
 ## Audit
 
-`sponsor.saved`, `sponsor.deleted`, `sponsor_tier.saved`, `sponsor_tier.deleted`, `event_sponsor.added`, `event_sponsor.saved`, `event_sponsor.removed`, `sponsor_invoice.created`, `.sent`, `.send_failed`, `.paid`, `.voided`, `.uncollectible`, `.refunded`. No contact details are logged.
+`sponsor.saved`, `sponsor.deleted`, `sponsor.report_link_issued`, `sponsor.report_link_revoked`, `sponsor.leads_exported` (with the count and `via`: studio, api or report_link), `sponsor.lead_consent_withdrawn`, `sponsor_tier.saved`, `sponsor_tier.deleted`, `event_sponsor.added`, `event_sponsor.saved`, `event_sponsor.removed`, `sponsor_invoice.created`, `.sent`, `.send_failed`, `.paid`, `.voided`, `.uncollectible`, `.refunded`. No contact details are logged.

@@ -31,6 +31,11 @@ LIMITS = {
     # Counted sponsor clicks per client address and link (webinars.sponsors.click_redirect).
     # Over the limit the visitor is still redirected; the click just isn't counted again.
     "sponsor_click": (3, 600),
+    # Counted sponsor impressions per client address and link/placement (waiting room renders,
+    # the /s/<token>/view beacon). Over the limit nothing more is counted.
+    "sponsor_view": (3, 600),
+    # Sponsor report pages and exports per client address (webinars/sponsor_report_views.py).
+    "sponsor_report": (60, 600),
 }
 
 

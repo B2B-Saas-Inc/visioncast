@@ -368,6 +368,7 @@
     }
     if (name === 'organization.externalId') return { kind: 'externalId', key: name };
     if (name === 'consents.sms') return { kind: 'sms', key: name };
+    if (name === 'consents.sponsors') return { kind: 'sponsors', key: name };
     return null;
   }
 
@@ -387,6 +388,7 @@
     var customFields = {};
     var externalIds = [];
     var sms = null;
+    var sponsors = null;
     var errors = [];
     for (var i = 0; i < controls.length; i++) {
       var el = controls[i];
@@ -394,14 +396,16 @@
       var resolved = resolveFieldName(el.name, fieldMap);
       if (!resolved) continue;
       var type = (el.type || '').toLowerCase();
-      if (resolved.kind === 'sms') {
+      if (resolved.kind === 'sms' || resolved.kind === 'sponsors') {
         if (type !== 'checkbox') continue;
         var disclosure = attr(el, 'data-disclosure-version');
         if (!disclosure) {
           errors.push({ name: el.name, code: 'missing_disclosure_version' });
           continue;
         }
-        sms = { granted: !!el.checked, disclosureVersion: disclosure };
+        var answer = { granted: !!el.checked, disclosureVersion: disclosure };
+        if (resolved.kind === 'sms') sms = answer;
+        else sponsors = answer;
         continue;
       }
       if ((type === 'checkbox' || type === 'radio') && !el.checked) continue;
@@ -427,6 +431,7 @@
       advertising: { granted: consent.advertising }
     };
     if (sms) consents.sms = sms;
+    if (sponsors) consents.sponsors = sponsors;
     var payload = {
       schemaVersion: SCHEMA_VERSION,
       occurrenceId: ctx.occurrenceId,
@@ -611,7 +616,7 @@
     });
     var out = [];
     keys.forEach(function (k) {
-      k = k.replace(/^profile\./, '').replace(/^customFields\./, CUSTOM_PREFIX).replace(/^consents\.sms(\..*)?$/, 'consents.sms');
+      k = k.replace(/^profile\./, '').replace(/^customFields\./, CUSTOM_PREFIX).replace(/^consents\.sms(\..*)?$/, 'consents.sms').replace(/^consents\.sponsors(\..*)?$/, 'consents.sponsors');
       if (out.indexOf(k) === -1) out.push(k);
     });
     return out;
@@ -1041,7 +1046,7 @@
       self.controls().forEach(function (el) {
         if (el.disabled || (el.getAttribute && el.getAttribute('aria-invalid') === 'true')) return;
         var resolved = resolveFieldName(el.name, self.fieldMap);
-        if (fieldKey(resolved) === key || (resolved && resolved.kind === 'sms' && key === 'consents.sms')) {
+        if (fieldKey(resolved) === key || (resolved && (resolved.kind === 'sms' || resolved.kind === 'sponsors') && key === resolved.key)) {
           self._markField(el, self.messages.fieldInvalid);
         }
       });

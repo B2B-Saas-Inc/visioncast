@@ -1182,6 +1182,10 @@ class EventSponsor(TimestampedModel):
     price_minor = models.PositiveIntegerField(null=True, blank=True)
     currency = models.CharField(max_length=3, blank=True)
     click_token = models.CharField(max_length=32, unique=True)
+    # Read-only sponsor report (``/sponsor-report/<token>``). Only the SHA-256 of the token is
+    # stored, so the link is shown once when it is made; making a new one replaces it.
+    report_token_hash = models.CharField(max_length=64, blank=True, db_index=True)
+    report_expires_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["position", "created_at"]
@@ -1217,6 +1221,51 @@ class SponsorClick(models.Model):
     event_sponsor = models.ForeignKey(EventSponsor, on_delete=models.CASCADE, related_name="clicks")
     placement = models.CharField(max_length=16, blank=True)
     clicked_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+
+class SponsorImpression(models.Model):
+    """Times sponsors were shown, per placement and UTC day. Counts only, no visitor data.
+
+    The waiting room counts its own renders; the event page and the live room count through the
+    ``/s/<token>/view`` beacon (``webinars.sponsors.impression_beacon``).
+    """
+
+    event_sponsor = models.ForeignKey(EventSponsor, on_delete=models.CASCADE, related_name="impressions")
+    placement = models.CharField(max_length=16)
+    day = models.DateField()
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["event_sponsor", "placement", "day"], name="sponsorimpression_unique_day"),
+        ]
+
+
+class SponsorLeadConsent(models.Model):
+    """Append-only evidence that a registrant agreed (or declined) to share their details with
+    an event's lead-sharing sponsors (docs/sponsors.md, "Leads").
+
+    The latest row per registration is the current answer. ``event_sponsor_ids`` snapshots which
+    sponsors the disclosure named: a sponsor added later never receives this person's details.
+    """
+
+    class Source(models.TextChoices):
+        CLIENT_CLAIM = "client_claim", "Registration form"
+        ADMIN = "admin", "Administrator"
+
+    registration = models.ForeignKey(Registration, on_delete=models.CASCADE, related_name="sponsor_consents")
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="sponsor_consents")
+    granted = models.BooleanField()
+    disclosure_version = models.CharField(max_length=64, blank=True)
+    disclosure_text_snapshot = models.TextField(blank=True)
+    event_sponsor_ids = models.JSONField(default=list, blank=True)
+    source = models.CharField(max_length=16, choices=Source.choices, default=Source.CLIENT_CLAIM)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-recorded_at", "-id"]
+        indexes = [models.Index(fields=["event", "registration", "-recorded_at"])]
 
 
 class SponsorInvoice(TimestampedModel):

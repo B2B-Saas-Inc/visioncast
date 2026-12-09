@@ -3,7 +3,7 @@ from django.urls import include, path
 from django.views.decorators.http import require_safe
 from django.views.generic import RedirectView
 
-from webinars import brand, covers, developers, feeds, mcp, sponsors, waiting_room_views
+from webinars import brand, covers, developers, feeds, mcp, sponsor_report_views, sponsors, waiting_room_views
 from webinars.api import management, urls_hosting, urls_tickets, views
 from webinars.api import sponsors as sponsor_api
 
@@ -55,6 +55,10 @@ urlpatterns = urls_tickets.urlpatterns + urls_hosting.urlpatterns + [
     path("api/v1/manage/sponsor-tiers/<slug:slug>", sponsor_api.tier_detail, name="manage-sponsor-tier"),
     path("api/v1/manage/events/<uuid:pk>/sponsors", sponsor_api.event_sponsor_list, name="manage-event-sponsors"),
     path("api/v1/manage/event-sponsors/<uuid:pk>", sponsor_api.event_sponsor_detail, name="manage-event-sponsor"),
+    path("api/v1/manage/event-sponsors/<uuid:pk>/report", sponsor_api.event_sponsor_report, name="manage-event-sponsor-report"),
+    path("api/v1/manage/event-sponsors/<uuid:pk>/leads", sponsor_api.event_sponsor_leads, name="manage-event-sponsor-leads"),
+    path("api/v1/manage/event-sponsors/<uuid:pk>/report-link", sponsor_api.event_sponsor_report_link,
+         name="manage-event-sponsor-report-link"),
     path("api/v1/manage/event-sponsors/<uuid:pk>/invoices", sponsor_api.event_sponsor_invoices,
          name="manage-event-sponsor-invoices"),
     path("api/v1/manage/sponsor-invoices/<uuid:pk>/send", sponsor_api.invoice_send, name="manage-sponsor-invoice-send"),
@@ -95,4 +99,8 @@ urlpatterns = urls_tickets.urlpatterns + urls_hosting.urlpatterns + [
     path("healthz", views.healthz, name="healthz"),
     # Tracked sponsor links (webinars/sponsors.py): counts the click, adds UTM parameters, redirects.
     path("s/<str:token>", sponsors.click_redirect, name="sponsor-click"),
+    path("s/<str:token>/view", sponsors.impression_beacon, name="sponsor-impression"),
+    path("sponsor-report/<str:token>", sponsor_report_views.report, name="sponsor-report"),
+    path("sponsor-report/<str:token>/metrics.csv", sponsor_report_views.metrics_csv, name="sponsor-report-metrics"),
+    path("sponsor-report/<str:token>/leads.csv", sponsor_report_views.leads_csv, name="sponsor-report-leads"),
 ]

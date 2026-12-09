@@ -18,11 +18,44 @@
     {% if not readonly %}<div class="panel-foot form-actions" style="margin-top:0"><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
   </form>
   <aside class="stack">
-    <section class="panel" aria-labelledby="clicks-title">
-      <div class="panel-head"><h2 id="clicks-title">Clicks</h2><span class="badge">{{ clicks }}</span></div>
-      <div class="panel-body">
-        {% if clicks_by_placement %}<ul>{% for label, n in clicks_by_placement %}<li>{{ label }}: {{ n }}</li>{% endfor %}</ul>{% else %}<p class="help">No clicks yet.</p>{% endif %}
+    <section class="panel" aria-labelledby="results-title">
+      <div class="panel-head"><h2 id="results-title">Results</h2></div>
+      <div class="panel-body stack">
+        <table class="table">
+          <thead><tr><th scope="col">Placement</th><th scope="col">Shown</th><th scope="col">Clicks</th><th scope="col">Rate</th></tr></thead>
+          <tbody>
+          {% for label, shown, clicks, rate in result_rows %}
+            <tr><th scope="row">{{ label }}</th><td>{% if shown is None %}–{% else %}{{ shown }}{% endif %}</td><td>{{ clicks }}</td><td>{{ rate|default:"–" }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <p class="small">Registered {{ results.audience.registered }} · Attended {{ results.audience.attended }} · No-shows {{ results.audience.noShow }}{% if results.leadSharing %} · <strong>Leads {{ results.leads }}</strong>{% endif %}</p>
+        <p class="help">Shown counts the waiting room and pages that load the sponsor's <code>impressionUrl</code>. Leads are registrants who agreed to share their details with this sponsor.</p>
         {% if click_url %}<p class="small muted">Tracked link: <code>{{ click_url }}</code></p>{% else %}<p class="help">Add a website or a link for this event to track clicks.</p>{% endif %}
+        <p class="form-actions" style="margin:0">
+          <a class="btn btn-ghost btn-sm" href="{% url 'studio:event-sponsor-metrics-csv' es.pk %}">Metrics CSV</a>
+          {% if can_export_leads %}<a class="btn btn-ghost btn-sm" href="{% url 'studio:event-sponsor-leads-csv' es.pk %}">Leads CSV</a>{% endif %}
+        </p>
+        <div class="stack">
+          <h3 class="h4" style="margin:0">Report link for the sponsor</h3>
+          {% if new_report_url %}
+            <div class="callout" role="status">
+              <p>Copy this link now and send it to the sponsor. It won't be shown again.</p>
+              <p><input class="input" type="text" readonly value="{{ new_report_url }}" aria-label="Sponsor report link"></p>
+              <p class="small muted" style="margin:0">Works until {{ es.report_expires_at|date:"j M Y" }}.{% if results.leadSharing %} It includes the leads download.{% endif %}</p>
+            </div>
+          {% elif report_link_active %}
+            <p class="small">A link is active until {{ es.report_expires_at|date:"j M Y" }}.</p>
+          {% else %}
+            <p class="help">Share the results{% if results.leadSharing %} and leads{% endif %} with the sponsor without giving them a studio login.</p>
+          {% endif %}
+          {% if can_manage_report_link %}
+            <div class="form-actions" style="margin:0">
+              <form method="post" action="{% url 'studio:event-sponsor-report-link' es.pk 'issue' %}"{% if report_link_active %} data-confirm="Make a new link? The current one stops working."{% endif %}>{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">{% if report_link_active or new_report_url %}Make a new link{% else %}Make a report link{% endif %}</button></form>
+              {% if report_link_active %}<form method="post" action="{% url 'studio:event-sponsor-report-link' es.pk 'revoke' %}" data-confirm="Turn off the report link?">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Turn off</button></form>{% endif %}
+            </div>
+          {% endif %}
+        </div>
       </div>
     </section>
     {% if show_billing %}
@@ -84,7 +117,7 @@
     {% if can_remove %}
     <section class="panel" aria-labelledby="remove-title">
       <div class="panel-head"><h2 id="remove-title">Remove from event</h2></div>
-      <form method="post" action="{% url 'studio:event-sponsor-delete' es.pk %}" class="panel-body" data-confirm="Remove this sponsor from the event? Its click history goes too.">
+      <form method="post" action="{% url 'studio:event-sponsor-delete' es.pk %}" class="panel-body" data-confirm="Remove this sponsor from the event? Its clicks, views and report link go too.">
         {% csrf_token %}
         <button class="btn btn-danger btn-sm" type="submit">{% include "studio/_icon.html" with name="trash" size=16 %} Remove sponsor</button>
       </form>

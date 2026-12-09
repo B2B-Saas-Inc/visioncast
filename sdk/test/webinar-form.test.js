@@ -162,6 +162,17 @@ test('buildPayload: conflicting aliases rejected, equal ones accepted; never spl
   assert.deepEqual(full.payload.profile, { name: 'Ada Lovelace' });
 });
 
+test('buildPayload: sponsor lead-sharing checkbox sends consents.sponsors with its disclosure version', () => {
+  const r = i.buildPayload([
+    control('consents.sponsors', 'yes', { type: 'checkbox', checked: true, attrs: { 'data-disclosure-version': 'abc123' } }),
+  ], { consent: NONE });
+  assert.deepEqual(r.payload.consents.sponsors, { granted: true, disclosureVersion: 'abc123' });
+  const missing = i.buildPayload([control('consents.sponsors', 'yes', { type: 'checkbox', checked: true })], { consent: NONE });
+  assert.equal(missing.errors[0].code, 'missing_disclosure_version');
+  assert.equal(missing.payload.consents.sponsors, undefined);
+  assert.deepEqual(i.errorFieldKeys({ fieldErrors: { 'consents.sponsors.disclosureVersion': 'stale' } }), ['consents.sponsors']);
+});
+
 test('buildPayload: SMS checkbox without disclosure version is an error; unchecked records withdrawal claim', () => {
   const missing = i.buildPayload([control('consents.sms', 'yes', { type: 'checkbox', checked: true })], { consent: NONE });
   assert.equal(missing.errors[0].code, 'missing_disclosure_version');
