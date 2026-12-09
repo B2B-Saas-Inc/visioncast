@@ -20,9 +20,9 @@ pytestmark = pytest.mark.django_db
 
 EVENT_URL = f"{BASE_URL}/api/v1/events/sample-webinar"
 ROOM = f"{BASE_URL}/w/ROOMCODE/"
-CLICK = f"{BASE_URL}/s/qhanK_elveEgKET6"
-LOGO = {"url": f"{BASE_URL}/media/covers/logo.png", "width": 400, "height": 100, "alt": "Dub"}
-SVG_LOGO = {"url": f"{BASE_URL}/media/covers/logo.svg", "width": 120, "height": 30, "alt": "Dub"}
+CLICK = f"{BASE_URL}/s/Ab12Cd34Ef56"
+LOGO = {"url": f"{BASE_URL}/media/covers/logo.png", "width": 400, "height": 100, "alt": "Acme"}
+SVG_LOGO = {"url": f"{BASE_URL}/media/covers/logo.svg", "width": 120, "height": 30, "alt": "Acme"}
 
 
 @pytest.fixture(autouse=True)
@@ -41,7 +41,7 @@ def public_urls(settings):
 
 
 def sponsor(**kw):
-    return {"name": "Dub.co", "slug": "dub", "tagline": "Links that convert.", "logo": dict(LOGO), "logoDark": None,
+    return {"name": "Acme Links", "slug": "acme", "tagline": "Links that convert.", "logo": dict(LOGO), "logoDark": None,
             "clickUrl": CLICK, "impressionUrl": None, "ctaLabel": None, "placements": ["emails"], **kw}
 
 
@@ -55,7 +55,7 @@ def future_body(**event):
         "timezone": "America/New_York", "status": "scheduled", "managedRoomUrl": ROOM,
     })
     b["event"].update({
-        "title": "Unlocking Scalable Growth with Partnerships",
+        "title": "Growing Through Partners",
         "summary": "How partner programs compound.",
         "heroImageUrl": f"{BASE_URL}/media/covers/hero.jpg",
         "cardImageUrl": f"{BASE_URL}/media/covers/card.jpg",
@@ -87,7 +87,7 @@ def test_designed_confirmation_has_every_section_in_order():
     html = html[html.index('class="vc-email"'):]  # past the preview text, which repeats the title
     order = ["Presented by", "hero.jpg", "<h1", "you&#8217;re registered",
              ">When<", "Join the session", "Add to your calendar", "Google Calendar", "Outlook", "Apple / iCal (.ics)",
-             "Share your link for extra entries", "Get your giveaway link", "Event details", "Thanks to our sponsor", "Visit Dub.co"]
+             "Share your link for extra entries", "Get your giveaway link", "Event details", "Thanks to our sponsor", "Visit Acme Links"]
     positions = [html.index(marker) for marker in order]
     assert positions == sorted(positions)
     assert "card.jpg" not in html  # the cover wins over the card image
@@ -108,19 +108,19 @@ def test_every_link_is_a_labelled_https_button_never_a_raw_url():
 def test_icons_are_hosted_pngs_from_the_backend_origin():
     html = render(b=future_body())["html"]
     icons = re.findall(r'<img src="([^"]+/email/icons/[^"]+)"', html)
-    assert {Path(i).name for i in icons} >= {"join-white.png", "calendar-coral.png", "download-coral.png",
-                                            "share-white.png", "details-coral.png", "sponsor-coral.png"}
+    assert {Path(i).name for i in icons} >= {"join-light.png", "calendar-muted.png", "download-muted.png",
+                                            "share-light.png", "details-muted.png", "sponsor-muted.png"}
     assert all(i.startswith(BASE_URL + "/static/email/icons/") for i in icons)
     static = Path(email_layout.__file__).parent / "static" / "email" / "icons"
     for name in email_layout.ICONS:
-        for tone in ("white", "coral"):
+        for tone in email_layout.TONES:
             assert (static / f"{name}-{tone}.png").is_file()
 
 
 def test_icons_dropped_without_an_https_origin(settings):
     settings.PUBLIC_BASE_URL = "http://localhost:8000"
-    assert email_layout.icon_url("join", "white") == ""
-    assert email_layout.icon_url("nope", "white") == "" and email_layout.icon_url("join", "red") == ""
+    assert email_layout.icon_url("join", "light") == ""
+    assert email_layout.icon_url("nope", "light") == "" and email_layout.icon_url("join", "red") == ""
 
 
 def test_join_button_uses_the_managed_room_never_the_provider_link():
@@ -157,14 +157,14 @@ def test_presented_by_logo_links_through_the_tracked_email_link():
     assert f'href="{tracked}"' in top and f'src="{LOGO["url"]}"' in top
     assert 'width="112" height="28"' in top  # 400x100 scaled to the 28px row
     assert f'href="{tracked}"' in html[html.index("Thanks to our sponsor"):]
-    assert m["text"].startswith("Presented by Dub.co\n\nHi Sample,")
-    assert m["text"].endswith(f"Brought to you by:\nDub.co: {tracked}")
+    assert m["text"].startswith("Presented by Acme Links\n\nHi Sample,")
+    assert m["text"].endswith(f"Brought to you by:\nAcme Links: {tracked}")
 
 
 def test_svg_logo_falls_back_to_the_sponsor_name():
     m = render(b=future_body(sponsors=[sponsor(logo=dict(SVG_LOGO))]))
     top = m["html"][m["html"].index("Presented by"):m["html"].index("media/covers/hero.jpg")]
-    assert ".svg" not in m["html"] and "covers/logo" not in m["html"] and ">Dub.co</span>" in top
+    assert ".svg" not in m["html"] and "covers/logo" not in m["html"] and ">Acme Links</span>" in top
 
 
 def test_dark_logo_rendered_hidden_for_dark_mode_clients():
@@ -223,7 +223,7 @@ def test_every_cms_field_is_escaped():
     evil = '<script>alert("x")</script>&"'
     b = future_body(title=f"Growth {evil}",
                     share={"url": "https://www.example.com/s/?a=1&b=2", "label": f"Go {evil}", "message": f"Win {evil}"},
-                    sponsors=[sponsor(name=f"Dub {evil}", tagline=f"Tag {evil}", ctaLabel=f"Visit {evil}")])
+                    sponsors=[sponsor(name=f"Acme {evil}", tagline=f"Tag {evil}", ctaLabel=f"Visit {evil}")])
     b["profile"]["firstName"] = f"Ann {evil}"
     html = render(b=b)["html"]
     assert "<script" not in html and "alert(&quot;x&quot;)" in html
@@ -298,3 +298,49 @@ def test_share_settings_through_the_studio_form(form):
         with pytest.raises(FormErrors):
             save_event({**event_form_data(event), field: value}, instance=event)
     assert {"share_url", "share_label", "share_message"} <= set(EventForm().fields)
+
+
+# --- the install's brand -------------------------------------------------------------
+
+
+def _set_accent(accent):
+    from django.core.cache import cache
+
+    from webinars import brand
+    from webinars.models import StudioBrand
+
+    StudioBrand.objects.all().delete()
+    StudioBrand.objects.create(name="Acme Events", accent=accent)
+    cache.delete(brand.CACHE_KEY)
+
+
+def test_colours_default_to_visioncast_without_a_brand_colour():
+    from django.core.cache import cache
+
+    from webinars import brand
+
+    cache.delete(brand.CACHE_KEY)
+    html = render(b=future_body())["html"]
+    assert f'bgcolor="{email_layout.DEFAULT_ACCENT}"' in html and "join-light.png" in html
+
+
+def test_colours_follow_the_install_brand_accent():
+    _set_accent("#0f6b63")
+    html = render(b=future_body())["html"]
+    assert 'bgcolor="#0f6b63"' in html and "border:1.5px solid #0f6b63" in html
+    assert email_layout.DEFAULT_ACCENT not in html
+
+
+def test_light_accent_gets_dark_button_text_and_icons():
+    _set_accent("#f5d142")
+    html = render(b=future_body())["html"]
+    join = html[html.index('bgcolor="#f5d142"'):html.index("Join the session")]
+    assert "join-dark.png" in join and "color:#1f1d1a" in join
+    outline = email_layout.palette("#f5d142")["accent_text"]
+    assert outline != "#f5d142" and f"color:{outline}" in html  # darkened until it reads on white
+
+
+def test_nothing_deployment_specific_in_the_layout():
+    source = Path(email_layout.__file__).read_text().lower()
+    for word in ("growthcast", "#ad543d", "rolex", "dub.co"):
+        assert word not in source, word

@@ -17,19 +17,25 @@ Two outputs:
   brand header and footer (PostHog's ``{{ variables.html | raw }}``).
 * ``document(ctx)``: a complete HTML document (Resend, Amazon SES) with the same block on a
   page background, plus the dark-mode hints a ``<head>`` allows.
+
+Colours come from this install's brand (``webinars.brand``: the studio's Brand page or
+``BRAND_ACCENT``), never from a particular deployment: buttons use the accent, their text and
+icons whatever reads on it (``brand.on_accent``), outlined buttons a shade dark enough for text
+(``brand.text_accent``). Without a brand colour the VisionCast default is used. Everything else
+is neutral, so any accent fits.
 """
 import html
 
 from django.conf import settings
 from django.templatetags.static import static
 
-# Brand (GrowthCast's attendee template): coral accents on near-black text, warm page background.
-CORAL = "#AD543D"
-CORAL_TINT = "#F8ECE7"
-INK = "#161616"
-MUTED = "#5F5B55"
-RULE = "#E6E1D8"
-PAGE = "#F3F1EA"
+# VisionCast's own accent (studio.css ``--coral-600``), used when the install sets none.
+DEFAULT_ACCENT = "#c2462e"
+# Neutral text and surfaces, chosen to sit with any accent.
+INK = "#1f1d1a"
+MUTED = "#5f5b55"
+RULE = "#e4e1dc"
+PAGE = "#f4f3f0"
 FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 
 ICON_DIR = "email/icons"
@@ -40,13 +46,37 @@ LOGO_MAX_WIDTH = 160
 IMAGE_WIDTH = 552
 
 
+# Icon colours, one PNG set each: on a light-text accent, on a dark-text accent, on white.
+TONES = ("light", "dark", "muted")
+
+
 def _e(value):
     return html.escape(str(value or ""), quote=True)
 
 
+def palette(accent=None):
+    """The email's colours from ``accent`` (default: this install's brand colour, else VisionCast's)."""
+    from webinars import brand
+
+    if not accent:
+        try:
+            accent = brand.current().get("accent")
+        except Exception:  # the brand is decoration: never fail a send over it
+            accent = ""
+    accent = (accent or DEFAULT_ACCENT).lower()
+    on = brand.on_accent(accent)
+    return {
+        "accent": accent,
+        "on_accent": on,
+        "accent_text": brand.text_accent(accent),
+        "tint": brand._mix(accent, "#ffffff", 0.9),
+        "on_tone": "light" if on.lower() == "#ffffff" else "dark",
+    }
+
+
 def icon_url(name, tone):
-    """Absolute URL of a hosted icon (``tone``: ``white`` on coral, ``coral`` on white), or ``""``."""
-    if name not in ICONS or tone not in ("white", "coral"):
+    """Absolute URL of a hosted icon in one of ``TONES``, or ``""``."""
+    if name not in ICONS or tone not in TONES:
         return ""
     base = (getattr(settings, "PUBLIC_BASE_URL", "") or "").rstrip("/")
     if not base.startswith("https://"):
@@ -69,16 +99,17 @@ def _icon(name, tone):
     )
 
 
-def button(href, label, icon, *, primary=True):
+def button(href, label, icon, colours, *, primary=True):
     """A bulletproof-ish button: the padded, coloured cell is the target area in Outlook too."""
     if primary:
-        cell = f'bgcolor="{CORAL}" style="background-color:{CORAL};border-radius:8px;padding:13px 22px"'
-        link = f"color:#FFFFFF;font:600 16px/20px {FONT};text-decoration:none;display:inline-block"
-        tone = "white"
+        accent = colours["accent"]
+        cell = f'bgcolor="{accent}" style="background-color:{accent};border-radius:8px;padding:13px 22px"'
+        link = f"color:{colours['on_accent']};font:600 16px/20px {FONT};text-decoration:none;display:inline-block"
+        tone = colours["on_tone"]
     else:
-        cell = f'style="border:1.5px solid {CORAL};border-radius:8px;padding:10px 16px"'
-        link = f"color:{CORAL};font:600 14px/18px {FONT};text-decoration:none;display:inline-block"
-        tone = "coral"
+        cell = f'style="border:1.5px solid {colours["accent_text"]};border-radius:8px;padding:10px 16px"'
+        link = f"color:{colours['accent_text']};font:600 14px/18px {FONT};text-decoration:none;display:inline-block"
+        tone = "muted"
     return (
         '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate">'
         f'<tr><td class="vc-btn{"" if primary else "-2"}" {cell}>'
@@ -166,7 +197,7 @@ def _image(ctx):
     return _row(f'<a href="{_e(ctx["event_url"])}" target="_blank" rel="noopener" style="text-decoration:none">{img}</a>')
 
 
-def _share(share):
+def _share(share, colours):
     if not share:
         return ""
     message = ""
@@ -175,13 +206,13 @@ def _share(share):
                    f'{_e(share["message"])}</p>')
     panel = (
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="vc-panel" '
-        f'bgcolor="{CORAL_TINT}" style="background-color:{CORAL_TINT};border-radius:12px">'
-        f'<tr><td style="padding:20px 22px">{message}{button(share["url"], share["label"], "share")}</td></tr></table>'
+        f'bgcolor="{colours["tint"]}" style="background-color:{colours["tint"]};border-radius:12px">'
+        f'<tr><td style="padding:20px 22px">{message}{button(share["url"], share["label"], "share", colours)}</td></tr></table>'
     )
     return _row(panel, "4px 0 28px 0")
 
 
-def _sponsor_footer(sponsors):
+def _sponsor_footer(sponsors, colours):
     linked = [s for s in sponsors if s.get("href")]
     if not linked:
         return ""
@@ -191,7 +222,7 @@ def _sponsor_footer(sponsors):
         if sponsor.get("tagline"):
             tagline = (f'<p class="vc-muted" style="margin:0 0 12px 0;font:400 14px/20px {FONT};color:{MUTED}">'
                        f'{_e(sponsor["tagline"])}</p>')
-        rows.append(tagline + button(sponsor["href"], sponsor["cta"], "sponsor", primary=False))
+        rows.append(tagline + button(sponsor["href"], sponsor["cta"], "sponsor", colours, primary=False))
     intro = "Thanks to our sponsor" if len(linked) == 1 else "Thanks to our sponsors"
     return _row(
         f'<div style="border-top:1px solid {RULE};padding-top:22px">{_label(intro)}'
@@ -202,14 +233,15 @@ def _sponsor_footer(sponsors):
 
 def fragment(ctx):
     """The confirmation content block (no page, header or footer)."""
+    colours = ctx.get("colours") or palette()
     when = _e(ctx["when"])
     if ctx.get("duration"):
         when += f' <span class="vc-muted" style="color:{MUTED};font-weight:400">· {_e(ctx["duration"])} min</span>'
-    calendar = [button(ctx["calendar"]["ics"], "Apple / iCal (.ics)", "download", primary=False)]
+    calendar = [button(ctx["calendar"]["ics"], "Apple / iCal (.ics)", "download", colours, primary=False)]
     if ctx["calendar"].get("google"):
-        calendar.insert(0, button(ctx["calendar"]["google"], "Google Calendar", "calendar", primary=False))
+        calendar.insert(0, button(ctx["calendar"]["google"], "Google Calendar", "calendar", colours, primary=False))
     if ctx["calendar"].get("outlook"):
-        calendar.insert(1, button(ctx["calendar"]["outlook"], "Outlook", "calendar", primary=False))
+        calendar.insert(1, button(ctx["calendar"]["outlook"], "Outlook", "calendar", colours, primary=False))
     parts = [
         _style(),
         # Inbox preview text; hidden in the message itself.
@@ -227,15 +259,15 @@ def fragment(ctx):
             f'<p class="vc-muted" style="margin:2px 0 0 0;font:400 14px/20px {FONT};color:{MUTED}">{_e(ctx["timezone"])}</p>',
             "0 0 22px 0",
         ),
-        _row(button(ctx["join_url"], "Join the session", "join")
+        _row(button(ctx["join_url"], "Join the session", "join", colours)
              + f'<p class="vc-muted" style="margin:10px 0 0 0;font:400 13px/18px {FONT};color:{MUTED}">'
                "Keep this email: the button takes you in on the day.</p>", "0 0 26px 0"),
         _row(_label("Add to your calendar"), "0"),
         _button_row(calendar),
         _row("", "0 0 16px 0"),
-        _share(ctx.get("share")),
-        _row(button(ctx["event_url"], "Event details", "details", primary=False), "0 0 26px 0"),
-        _sponsor_footer(ctx["sponsors"]),
+        _share(ctx.get("share"), colours),
+        _row(button(ctx["event_url"], "Event details", "details", colours, primary=False), "0 0 26px 0"),
+        _sponsor_footer(ctx["sponsors"], colours),
         "</table>",
     ]
     return "\n".join(p for p in parts if p)
@@ -255,7 +287,7 @@ def _style():
         ".vc-doc{background-color:#262421 !important}"
         ".vc-doc .vc-ink{color:#F2EFE9 !important}"
         ".vc-doc .vc-muted{color:#B9B3A9 !important}"
-        ".vc-doc .vc-panel{background-color:#3A2A24 !important}"
+        ".vc-doc .vc-panel{background-color:#33302c !important}"
         ".vc-doc .vc-logo-dark{display:block !important;max-height:none !important;overflow:visible !important}"
         ".vc-doc .vc-logo-light{display:none !important}"
         "}"
@@ -265,6 +297,7 @@ def _style():
 
 def document(ctx):
     """A complete HTML document around ``fragment`` (Resend, Amazon SES)."""
+    ctx = {**ctx, "colours": ctx.get("colours") or palette()}
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en"><head><meta charset="utf-8">'
