@@ -206,6 +206,10 @@ def event_delete_problem(event):
 
     if TicketOrder.objects.filter(occurrence__event=event).exists():
         return "Events with ticket orders cannot be deleted. Cancel their sessions instead."
+    from webinars.models import SponsorInvoice
+
+    if SponsorInvoice.objects.filter(event_sponsor__event=event).exists():
+        return "Events with sponsor invoices cannot be deleted. Cancel their sessions instead."
     return None
 
 

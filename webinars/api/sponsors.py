@@ -299,7 +299,10 @@ def event_sponsor_detail(request, key, body, pk):
     if request.method == "GET":
         return 200, serialize_event_sponsor(es, sponsors.click_counts(es.event).get(es.pk, 0))
     if request.method == "DELETE":
-        sponsors.detach(es, api_key=key)
+        try:
+            sponsors.detach(es, api_key=key)
+        except ValidationError as exc:
+            raise _conflict(exc.messages[0])
         return 204, None
     values = _parse(body, EVENT_SPONSOR_FIELDS)
     try:
@@ -307,3 +310,110 @@ def event_sponsor_detail(request, key, body, pk):
     except sponsors.SponsorErrors as exc:
         raise _invalid(exc, EVENT_SPONSOR_FIELDS)
     return 200, serialize_event_sponsor(es, sponsors.click_counts(es.event).get(es.pk, 0))
+
+
+# ---------------------------------------------------------------------------
+# Billing (payments_admin): Stripe invoices from the install's account
+# ---------------------------------------------------------------------------
+
+PAYMENTS = (ApiKey.Scope.PAYMENTS_ADMIN,)
+INVOICE_FIELDS = {
+    "amountMinor": ("amount_minor", "int_or_null"),
+    "currency": ("currency", "str"),
+    "kind": ("kind", "str"),
+    "description": ("description", "str"),
+    "daysUntilDue": ("days_until_due", "int"),
+    "send": ("send", "bool"),
+}
+_INVOICE_KEYS = {"amount_minor": "amountMinor", "currency": "currency", "kind": "kind", "description": "description",
+                 "days_until_due": "daysUntilDue", "contact_email": "sponsor.contactEmail"}
+
+
+def invoice_input_schema():
+    from webinars.models import SponsorInvoice
+
+    return input_schema(INVOICE_FIELDS, None, extra={
+        "amountMinor": {"description": "Minor units. Default: what's left of the agreed price."},
+        "kind": {"enum": list(SponsorInvoice.Kind.values)},
+        "daysUntilDue": {"minimum": 1, "maximum": 365},
+        "send": {"description": "Send it through Stripe now (default true)."},
+    })
+
+
+def _billing_error(exc):
+    from webinars.sponsor_billing import BillingUnavailable
+
+    if isinstance(exc, BillingUnavailable):
+        return _Invalid({}, "Stripe isn't configured or enabled.", status=503, code="payments_unavailable")
+    if hasattr(exc, "message_dict"):
+        return _Invalid({_INVOICE_KEYS.get(k, k): v[0] for k, v in exc.message_dict.items()})
+    return _conflict(exc.messages[0])
+
+
+@_endpoint(PAYMENTS, ("GET", "POST"))
+def event_sponsor_invoices(request, key, body, pk):
+    from webinars import sponsor_billing as billing
+
+    es = EventSponsor.objects.select_related("event", "sponsor", "tier").filter(pk=pk).first()
+    if es is None:
+        raise _Invalid({}, "Not found.", status=404, code="not_found")
+    if request.method == "GET":
+        return 200, {"summary": billing.summary(es),
+                     "results": [billing.serialize_invoice(i) for i in es.invoices.all()]}
+    values = _parse(body, INVOICE_FIELDS)
+    send = values.pop("send", True)
+    kwargs = {INVOICE_FIELDS[k][0]: v for k, v in values.items()}
+    try:
+        invoice = billing.create_invoice(es, api_key=key, **kwargs)
+        if send:
+            invoice = billing.send_invoice(invoice, api_key=key)
+    except (ValidationError, billing.BillingUnavailable) as exc:
+        raise _billing_error(exc)
+    return 201, billing.serialize_invoice(invoice)
+
+
+INVOICE_ACTION_INPUT_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["confirm"],
+    "properties": {"confirm": {"const": True, "description": "Explicit acknowledgement of the Stripe action."}},
+}
+
+
+def _invoice_action(key, body, pk, action):
+    from webinars import sponsor_billing as billing
+    from webinars.models import SponsorInvoice
+
+    if not isinstance(body, dict) or body.get("confirm") is not True or set(body) - {"confirm"}:
+        raise _Invalid({"confirm": "Send {\"confirm\": true}."})
+
+    invoice = SponsorInvoice.objects.filter(pk=pk).first()
+    if invoice is None:
+        raise _Invalid({}, "Not found.", status=404, code="not_found")
+    try:
+        if action == "send":
+            invoice = billing.send_invoice(invoice, retry=True, api_key=key)
+        elif action == "void":
+            invoice = billing.void_invoice(invoice, api_key=key)
+        else:
+            invoice = billing.mark_refunded(invoice, api_key=key)
+    except billing.BillingUnavailable as exc:
+        raise _billing_error(exc)
+    except ValidationError as exc:
+        raise _conflict(exc.messages[0])
+    return 200, billing.serialize_invoice(invoice)
+
+
+@_endpoint(PAYMENTS, ("POST",))
+def invoice_send(request, key, body, pk):
+    return _invoice_action(key, body, pk, "send")
+
+
+@_endpoint(PAYMENTS, ("POST",))
+def invoice_void(request, key, body, pk):
+    return _invoice_action(key, body, pk, "void")
+
+
+@_endpoint(PAYMENTS, ("POST",))
+def invoice_mark_refunded(request, key, body, pk):
+    return _invoice_action(key, body, pk, "refunded")

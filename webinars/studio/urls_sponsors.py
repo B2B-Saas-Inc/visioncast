@@ -12,4 +12,6 @@ urlpatterns = [
     path("events/<uuid:pk>/sponsors/add", v.event_sponsor_add, name="event-sponsor-add"),
     path("event-sponsors/<uuid:pk>/", v.event_sponsor_edit, name="event-sponsor-edit"),
     path("event-sponsors/<uuid:pk>/delete", v.event_sponsor_delete, name="event-sponsor-delete"),
+    path("event-sponsors/<uuid:pk>/invoices", v.invoice_create, name="sponsor-invoice-create"),
+    path("sponsor-invoices/<uuid:pk>/<str:action>", v.invoice_action, name="sponsor-invoice-action"),
 ]

@@ -322,6 +322,13 @@ def update_event_sponsor(es, values, *, user=None, api_key=None):
 
 
 def detach(es, *, user=None, api_key=None):
+    """Remove a sponsor from an event. Refused (``ValidationError``) while it has invoices that
+    aren't void: they are the billing record."""
+    from webinars.sponsor_billing import detach_problem
+
+    problem = detach_problem(es)
+    if problem:
+        raise ValidationError(problem)
     pk, event_id, sponsor_id = es.pk, es.event_id, es.sponsor_id
     es.delete()
     audit("event_sponsor.removed", user=user, api_key=api_key, event_sponsor_id=str(pk), event_id=str(event_id),

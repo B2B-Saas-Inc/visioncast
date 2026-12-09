@@ -50,6 +50,7 @@ WEBINARS_MODELS = [
     "sponsortier",
     "eventsponsor",
     "sponsorclick",
+    "sponsorinvoice",
 ]
 # ``previewmessage`` is deliberately absent: the preview mailbox holds invitation
 # accept links and registrants' codes/magic links, so it is superuser-only
@@ -93,6 +94,7 @@ def _editor():
     perms += _perms("sponsortier", ("view",))
     perms += _perms("eventsponsor", ("add", "change", "delete", "view"))
     perms += _perms("sponsorclick", ("view",))
+    perms += _perms("sponsorinvoice", ("view",))
     return perms
 
 
@@ -100,7 +102,7 @@ def _analyst():
     perms = []
     for model in (
         "event", "occurrence", "series", "host", "topic", "formversion", "registration", "attendanceevent", "checkin",
-        "sponsor", "sponsortier", "eventsponsor", "sponsorclick",
+        "sponsor", "sponsortier", "eventsponsor", "sponsorclick", "sponsorinvoice",
     ):
         perms += _perms(model, ("view",))
     perms.append("webinars.view_reports")
