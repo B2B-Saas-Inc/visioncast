@@ -452,6 +452,39 @@ def test_enter_when_waiting_redirects_back_to_room(client):
     assert CheckIn.objects.filter(registration=reg).count() == 0
 
 
+def test_colleagues_behind_one_address_all_get_in(client):
+    """An office or VPN puts many registrants behind one address; each is limited on their own."""
+    from webinars import ratelimit
+
+    occ = room_occurrence()
+    waiting_room.set_admission(occ, "open")
+    enter_limit, _ = ratelimit.LIMITS["wr_enter"]
+    status_limit, _ = ratelimit.LIMITS["wr_status"]
+    for _ in range(enter_limit + 5):
+        reg, token, _cap = registered_viewer(occ)
+        _use_cookie(client, token)
+        assert client.get(f"/w/{occ.waiting_room_code}/status").status_code == 200
+        resp = client.post(f"/w/{occ.waiting_room_code}/enter")
+        assert resp.status_code == 303 and resp["Location"] == JOIN_URL
+    assert CheckIn.objects.filter(registration__occurrence=occ).count() == enter_limit + 5
+    # One browser is still held to the limit, wherever it comes from.
+    for _ in range(status_limit - 1):
+        client.get(f"/w/{occ.waiting_room_code}/status")
+    assert client.get(f"/w/{occ.waiting_room_code}/status").status_code == 429
+
+
+def test_unrecognized_browsers_are_limited_by_address(client):
+    from webinars import ratelimit
+
+    occ = room_occurrence()
+    waiting_room.set_admission(occ, "open")
+    limit, _ = ratelimit.LIMITS["wr_enter"]
+    for _ in range(limit):
+        _use_cookie(client, "not-a-real-capability")
+        assert client.post(f"/w/{occ.waiting_room_code}/enter").status_code == 303
+    assert client.post(f"/w/{occ.waiting_room_code}/enter").status_code == 429
+
+
 def test_enter_anonymous_never_redirects_to_join(client):
     occ = room_occurrence()
     waiting_room.set_admission(occ, "open")

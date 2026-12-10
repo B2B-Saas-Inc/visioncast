@@ -118,23 +118,29 @@ Security → WAF → Rate limiting rules. These mirror the nginx zones in
 |---|---|---|---|---|
 | 1 | registrations and reset | `(http.request.uri.path in {"/webinar-api/registrations" "/webinar-api/reset"} and http.request.method eq "POST")` | 10 | 1 min |
 | 2 | profile lookups | `(http.request.uri.path in {"/webinar-api/profile" "/webinar-api/my-registration" "/webinar-api/calendar.ics"})` | 30 | 1 min |
-| 3 | waiting room | `(starts_with(http.request.uri.path, "/w/"))` | 30 | 1 min |
+| 3 | waiting room codes | `(starts_with(http.request.uri.path, "/w/") and not (ends_with(http.request.uri.path, "/") or ends_with(http.request.uri.path, "/status") or ends_with(http.request.uri.path, "/enter")))` | 30 | 1 min |
 | 4 | logins | `(http.request.uri.path in {"/studio/login/" "/admin/login/"} and http.request.method eq "POST")` | 5 | 10 min |
 | 5 | MCP | `(http.request.uri.path eq "/mcp")` | 60 | 1 min |
 | 6 | Stripe webhook | `(http.request.uri.path eq "/api/v1/payments/stripe/webhook")` | 100 | 10 s |
 
 Plan limits: Free allows **1** rate-limiting rule, Pro 2, Business 5, Enterprise 100. On Free,
-create one rule with the union of the paths 1–5 (`in {…}` plus `starts_with(…, "/w/")`) at
+create one rule with the union of the paths 1–5 (`in {…}` plus rule 3's `/w/` expression) at
 **20 requests / 10 s, block 1 min**, and rely on nginx for the finer limits; leave the Stripe
 webhook out of it (Stripe retries, and nginx keeps its own generous zone). The
 `verify.sh` burst check expects a 429 from either layer.
+
+Rule 3 leaves out the room page (`/w/<code>/`), its status polls and Enter on purpose: at an
+event's start, everyone from one office or VPN arrives from the same address, and each page
+polls every 15 seconds. Counting those per address blocks real attendees for a minute at the
+door. nginx keeps a loose per-address zone for them (`vc_room`), and Django limits each
+recognized browser on its own. Email code requests and guesses stay under the strict rule.
 
 ```sh
 # Example: one combined rule (Free plan). ruleset phase http_ratelimit.
 curl -sS -X PUT "$API/zones/$ZONE_ID/rulesets/phases/http_ratelimit/entrypoint" "${H[@]}" --data '{
   "rules": [{
     "description": "visioncast visitor endpoints",
-    "expression": "(http.host eq \"events.example.com\") and (starts_with(http.request.uri.path, \"/w/\") or http.request.uri.path in {\"/webinar-api/registrations\" \"/webinar-api/reset\" \"/webinar-api/profile\" \"/webinar-api/my-registration\" \"/webinar-api/calendar.ics\" \"/studio/login/\" \"/admin/login/\" \"/mcp\"})",
+    "expression": "(http.host eq \"events.example.com\") and ((starts_with(http.request.uri.path, \"/w/\") and not (ends_with(http.request.uri.path, \"/\") or ends_with(http.request.uri.path, \"/status\") or ends_with(http.request.uri.path, \"/enter\"))) or http.request.uri.path in {\"/webinar-api/registrations\" \"/webinar-api/reset\" \"/webinar-api/profile\" \"/webinar-api/my-registration\" \"/webinar-api/calendar.ics\" \"/studio/login/\" \"/admin/login/\" \"/mcp\"})",
     "action": "block",
     "ratelimit": {"characteristics": ["ip.src", "cf.colo.id"], "period": 10, "requests_per_period": 20, "mitigation_timeout": 60}
   }]

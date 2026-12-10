@@ -46,6 +46,7 @@ limit_req_zone $vc_post_client     zone=vc_register:10m rate=10r/m;   # registra
 limit_req_zone $vc_get_client      zone=vc_profile:10m  rate=30r/m;   # profile, my-registration, ICS
 limit_req_zone $vc_post_client     zone=vc_login:10m    rate=5r/m;    # admin and studio login attempts
 limit_req_zone $binary_remote_addr zone=vc_api:10m      rate=300r/m;  # server-to-server API, MCP, Stripe
+limit_req_zone $binary_remote_addr zone=vc_room:10m     rate=600r/m;  # waiting room page, status, Enter (offices share an IP)
 limit_conn_zone $binary_remote_addr zone=vc_conn:10m;
 
 limit_req_status  429;

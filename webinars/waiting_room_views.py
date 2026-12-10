@@ -45,6 +45,17 @@ def _too_many(request, occ=None):
     return _no_store(response)
 
 
+def _within_limit(request, action, cap):
+    """Rate-limit a recognized browser on its own, anyone else by client address.
+
+    Colleagues often reach an event from one office or VPN address, and they all poll and
+    press Enter in the same minute. Each of them has their own capability cookie, which can't
+    be guessed, so counting per address would turn real attendees away at the door."""
+    if cap is not None:
+        return ratelimit.hit_key(action, f"cap:{cap.pk}")
+    return ratelimit.hit(request, action)
+
+
 def _pending_cookie(response, token):
     response.set_cookie(
         wr.PENDING_COOKIE, token, max_age=wr.PENDING_COOKIE_MAX_AGE, path="/w/",
@@ -112,9 +123,10 @@ def room(request, code):
 @require_GET
 def room_status(request, code):
     occ = _occ_or_404(code)
-    if not ratelimit.hit(request, "wr_status"):
+    cap = identity.resolve_capability(request)
+    if not _within_limit(request, "wr_status", cap):
         return _no_store(JsonResponse({"error": {"code": "rate_limited", "message": "Slow down."}}, status=429))
-    return _no_store(JsonResponse(wr.status_payload(occ, identity.resolve_capability(request))))
+    return _no_store(JsonResponse(wr.status_payload(occ, cap)))
 
 
 @require_POST
@@ -258,9 +270,10 @@ def room_register(request, code):
 @require_POST
 def room_enter(request, code):
     occ = _occ_or_404(code)
-    if not ratelimit.hit(request, "wr_enter"):
+    cap = identity.resolve_capability(request)
+    if not _within_limit(request, "wr_enter", cap):
         return _too_many(request, occ)
-    admission = wr.admit(occ, identity.resolve_capability(request))
+    admission = wr.admit(occ, cap)
     if not admission.admitted or not admission.join_url:
         return _room_redirect(occ)
     response = HttpResponse(status=303)
