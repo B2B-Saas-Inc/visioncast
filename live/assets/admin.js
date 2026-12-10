@@ -741,6 +741,7 @@
     api("/saved-destinations").then(function (d) {
       var page = $("page-keys");
       page.textContent = "";
+      page.appendChild(h("p", { class: "muted small" }, document.createTextNode("Prefer to connect an account instead of pasting keys? "), h("button", { class: "mini", type: "button", text: "Platform accounts", onclick: function () { platforms(); } }), document.createTextNode(".")));
       var form = h("form", {});
       d.destinations.forEach(function (row) {
         form.appendChild(h("div", { class: "dest", "data-saved": row.platform },
