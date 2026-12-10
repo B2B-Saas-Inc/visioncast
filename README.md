@@ -1,6 +1,6 @@
 # VisionCast
 
-[![VisionCast: Put webinars on your site. A mint ticket shows GrowthCast’s Agents at the Wheel event.](docs/brand/social-preview-1280x640.png)](https://growthcast.app/events)
+![VisionCast: Put webinars on your site. A mint ticket shows a sample event.](docs/brand/social-preview-1280x640.png)
 
 **The open-source headless CMS for virtual events.** Build event pages and registration forms with your own components. Choose the video platform for each session and send registrations to your CRM and analytics tools.
 
@@ -8,7 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/B2B-Saas-Inc/visioncast?include_prereleases&label=release)](https://github.com/B2B-Saas-Inc/visioncast/releases)
 [![Status: pre-release](https://img.shields.io/badge/status-pre%20release-orange)](docs/remaining-gaps.md)
 
-[See it live](https://growthcast.app/events) · [Quick start](#quick-start) · [Implementation guide](docs/implementation-guide.md) · [Releases](https://github.com/B2B-Saas-Inc/visioncast/releases)
+[Quick start](#quick-start) · [Implementation guide](docs/implementation-guide.md) · [Releases](https://github.com/B2B-Saas-Inc/visioncast/releases)
 
 > **Pre-release.** VisionCast runs in production for its first customer, but it isn't certified for general production use yet. Read [Status](#status) before you depend on it.
 

@@ -2,7 +2,7 @@
 
 **Put webinars on your site.** The open-source headless CMS for virtual events.
 
-Use the [repository thumbnail](social-preview-1280x640.png) as the brand reference. Its mint admission ticket pairs a real event, *Agents at the Wheel in Paid Media*, with [GrowthCast’s own event page](https://growthcast.app/events/agents-at-the-wheel). The ticket is editorial artwork, not a product screenshot. Edit the [SVG master](social-preview-1280x640.svg) when updating the preview.
+Use the [repository thumbnail](social-preview-1280x640.png) as the brand reference. Its mint admission ticket shows a sample event on a placeholder site. The ticket is editorial artwork, not a product screenshot; keep it generic rather than featuring a real customer or event. Edit the [SVG master](social-preview-1280x640.svg) when updating the preview.
 
 Three offset signal traces form an abstract V. The outlined wordmark repeats the upward cut on both i’s. Keep the geometry and relative spacing intact. On dark backgrounds use the mint mark (`#c6ffe4`) and paper lettering (`#f5f6f3`); on light backgrounds use ink (`#111518`). The mark can also appear alone. For motion, the three paths `phase-1` through `phase-3` can enter separately and resolve into the unchanged silhouette.
 
