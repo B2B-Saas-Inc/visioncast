@@ -157,6 +157,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/accounts/{id}", axum::routing::delete(admin::delete_account))
         .route("/accounts/{id}/reset", post(admin::reset_account))
         .route("/activity", get(admin::activity))
+        .route("/platforms", get(crate::platforms::list))
+        .route("/platforms/{platform}", put(crate::platforms::put_app))
+        .route("/platforms/{platform}/connect", post(crate::platforms::connect))
+        .route("/platforms/{platform}/disconnect", post(crate::platforms::disconnect))
         .route_layer(middleware::from_fn_with_state(state.clone(), admin::require_admin));
 
     let csp = page_csp(&state.config, &[]);
@@ -173,6 +177,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/login/link/{token}", get(admin::use_link))
         .route("/login/set/{token}", get(admin::set_password_page).post(admin::set_password))
         .route("/admin", get(admin::admin_page))
+        .route("/admin/connect/{platform}", get(crate::platforms::callback))
         .route("/assets/admin.js", get(|| asset("text/javascript; charset=utf-8", include_str!("../assets/admin.js"))))
         .route("/join/{ticket}/captions/{file}", get(captions::download))
         .route("/join/{ticket}/info", get(join_info))
