@@ -1042,7 +1042,7 @@ async fn admin_needs_a_sign_in_and_there_is_no_sign_up() {
     // The list says who has a link, so a session with no host stands out.
     assert_eq!(body["rooms"][0]["crew"], json!({"host": 0, "producer": 0, "guest": 0}));
     let (_, detail) = c.admin("GET", &format!("/rooms/{ROOM}"), Some(&cookie), None).await;
-    assert_eq!(detail["destinations"].as_array().unwrap().len(), 4);
+    assert_eq!(detail["destinations"].as_array().unwrap().len(), 5);
     assert_eq!(c.admin("PUT", "/brand", Some(&cookie), Some(json!({"accent":"#123abc"}))).await.0, StatusCode::OK);
     assert_eq!(c.admin("GET", "/me", Some(&cookie), None).await.1["email"], "owner@example.com");
 }
@@ -2412,7 +2412,7 @@ async fn sponsors_are_stored_shown_to_attendees_and_allowed_by_the_page_csp() {
 
 // ---- going live through a platform's own API, with the deployer's own app
 
-/// Stands in for YouTube, LinkedIn and X: every call is noted, with its body.
+/// Stands in for YouTube, LinkedIn, X and Facebook: every call is noted, with its body.
 async fn platform_stand_in() -> (String, Arc<Mutex<Vec<String>>>) {
     use axum::{extract::Request as Req, response::IntoResponse};
     let calls: Arc<Mutex<Vec<String>>> = Default::default();
@@ -2427,6 +2427,13 @@ async fn platform_stand_in() -> (String, Arc<Mutex<Vec<String>>>) {
             let query = parts.uri.query().unwrap_or("").to_string();
             seen.lock().unwrap().push(format!("{} {path}?{query} auth={auth} {body}", parts.method));
             let reply = match (parts.method.as_str(), path.as_str()) {
+                ("POST", "/v26.0/oauth/access_token") if body.contains("fb_exchange_token") => json!({"access_token": "fb-long-lived-token", "token_type": "bearer", "expires_in": 5183944}),
+                ("POST", "/v26.0/oauth/access_token") => json!({"access_token": "fb-short-lived-token", "token_type": "bearer", "expires_in": 3600}),
+                ("GET", "/v26.0/me/accounts") => json!({"data": [
+                    {"id": "111", "name": "Can't post here", "access_token": "fb-page-token-111", "tasks": ["ANALYZE"]},
+                    {"id": "222", "name": "Launch Co", "access_token": "fb-page-token-222", "tasks": ["CREATE_CONTENT", "MODERATE"]}]}),
+                ("POST", "/v26.0/222/live_videos") => json!({"id": "777", "stream_url": "rtmp://8.8.8.8:80/rtmp/fb-stream-key", "secure_stream_url": "rtmps://8.8.8.8:443/rtmp/fb-stream-key"}),
+                ("GET", "/v26.0/777") => json!({"id": "777", "permalink_url": "/launchco/videos/888/"}),
                 ("POST", "/token" | "/oauth/v2/accessToken" | "/2/oauth2/token") => json!({"access_token": "platform-access-token", "refresh_token": "platform-refresh-token", "expires_in": 3600}),
                 ("GET", "/youtube/v3/channels") => json!({"items": [{"snippet": {"title": "Launch Channel"}}]}),
                 ("GET", "/v2/userinfo") => json!({"sub": "m123", "name": "Ada Lovelace"}),
@@ -2491,7 +2498,7 @@ async fn a_platform_account_is_connected_with_the_deployers_own_app_and_its_secr
     let cookie = c.sign_in().await;
     let (status, list) = c.admin("GET", "/platforms", Some(&cookie), None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(list["platforms"].as_array().unwrap().iter().map(|p| p["platform"].as_str().unwrap()).collect::<Vec<_>>(), ["youtube", "linkedin", "x"]);
+    assert_eq!(list["platforms"].as_array().unwrap().iter().map(|p| p["platform"].as_str().unwrap()).collect::<Vec<_>>(), ["youtube", "linkedin", "x", "meta"]);
     assert_eq!(list["platforms"][2]["redirectUri"], "https://live.example.com/admin/connect/x");
     // Not without an app of their own.
     assert_eq!(c.admin("POST", "/platforms/x/connect", Some(&cookie), None).await.0, StatusCode::BAD_REQUEST);
@@ -2500,6 +2507,9 @@ async fn a_platform_account_is_connected_with_the_deployers_own_app_and_its_secr
     }
     assert_eq!(c.admin("PUT", "/platforms/linkedin", Some(&cookie), Some(json!({"region": "MOON"}))).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(c.admin("PUT", "/platforms/tiktok", Some(&cookie), Some(json!({}))).await.0, StatusCode::NOT_FOUND);
+    // A Facebook Page is a number; a LinkedIn URN isn't one.
+    assert_eq!(c.admin("PUT", "/platforms/meta", Some(&cookie), Some(json!({"owner": "urn:li:organization:1"}))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(c.admin("PUT", "/platforms/linkedin", Some(&cookie), Some(json!({"owner": "222"}))).await.0, StatusCode::BAD_REQUEST);
 
     // X: PKCE, and the client's secret as HTTP Basic.
     let url = c.connect_platform(&cookie, "x").await;
@@ -2515,9 +2525,19 @@ async fn a_platform_account_is_connected_with_the_deployers_own_app_and_its_secr
     assert_eq!(query_param(&url, "access_type"), "offline");
     assert!(wait_call(&calls, "POST /token").await.contains("client_secret=very-secret-client-secret"));
 
+    // Facebook: the short-lived token is swapped for a long-lived one, which lists the Pages and their own tokens.
+    let url = c.connect_platform(&cookie, "meta").await;
+    assert!(url.starts_with("https://www.facebook.com/v26.0/dialog/oauth?"), "{url}");
+    assert!(query_param(&url, "scope").contains("publish_video") && query_param(&url, "scope").contains("pages_manage_posts"));
+    assert!(wait_call(&calls, "fb_exchange_token=fb-short-lived-token").await.contains("client_secret=very-secret-client-secret"));
+    assert!(wait_call(&calls, "GET /v26.0/me/accounts").await.contains("auth=Bearer fb-long-lived-token"));
+
     let (_, list) = c.admin("GET", "/platforms", Some(&cookie), None).await;
     let text = list.to_string();
-    assert!(!text.contains("very-secret-client-secret") && !text.contains("platform-access-token") && !text.contains("platform-refresh-token"), "{text}");
+    assert!(!text.contains("very-secret-client-secret") && !text.contains("platform-access-token") && !text.contains("platform-refresh-token") && !text.contains("fb-"), "{text}");
+    // Only the Page they can post on.
+    assert_eq!(list["platforms"][3]["account"], "Launch Co");
+    assert_eq!(list["platforms"][3]["owners"], json!([{"urn": "222", "name": "Launch Co"}]));
     assert_eq!((list["platforms"][0]["account"].as_str(), list["platforms"][2]["account"].as_str()), (Some("Launch Channel"), Some("@launchco")));
     assert_eq!(list["platforms"][2]["secretSet"], true);
 
@@ -2550,10 +2570,10 @@ async fn a_session_on_connected_accounts_makes_its_own_events_publishes_them_and
     let (status, body) = c.destinations(json!([{"platform": "youtube", "connected": true, "armed": true}])).await;
     assert_eq!((status, body["error"].as_str()), (StatusCode::BAD_REQUEST, Some("platform_not_connected")));
     assert_eq!(c.destinations(json!([{"platform": "meta", "connected": true, "armed": true}])).await.0, StatusCode::BAD_REQUEST);
-    for p in ["youtube", "linkedin", "x"] {
+    for p in ["youtube", "linkedin", "x", "meta"] {
         c.connect_platform(&cookie, p).await;
     }
-    let (status, _) = c.destinations(json!([{"platform": "youtube", "connected": true, "armed": true}, {"platform": "linkedin", "connected": true, "armed": true}, {"platform": "x", "connected": true, "armed": true}])).await;
+    let (status, _) = c.destinations(json!([{"platform": "youtube", "connected": true, "armed": true}, {"platform": "linkedin", "connected": true, "armed": true}, {"platform": "x", "connected": true, "armed": true}, {"platform": "meta", "connected": true, "armed": true}])).await;
     assert_eq!(status, StatusCode::OK);
     let (_, detail) = c.admin("GET", &format!("/rooms/{ROOM}"), Some(&cookie), None).await;
     assert_eq!((detail["destinations"][0]["connected"].as_bool(), detail["destinations"][0]["account"].as_str()), (Some(true), Some("Launch Channel")));
@@ -2562,7 +2582,7 @@ async fn a_session_on_connected_accounts_makes_its_own_events_publishes_them_and
     c.enter(&crew.host, "Maya", CLIENT).await;
     c.act(&crew.host, CLIENT, json!({"type":"go_live"})).await;
     let cast = c.fake.calls.lock().unwrap().iter().find(|x| x.starts_with("cast:")).cloned().expect("a broadcast started");
-    for url in ["rtmps://8.8.8.8/live2/yt-stream-name", "rtmps://8.8.8.8:2935/live/li-ingest-1", "rtmps://8.8.8.8:443/x/x-stream-key"] {
+    for url in ["rtmps://8.8.8.8/live2/yt-stream-name", "rtmps://8.8.8.8:2935/live/li-ingest-1", "rtmps://8.8.8.8:443/x/x-stream-key", "rtmps://8.8.8.8:443/rtmp/fb-stream-key"] {
         assert!(cast.contains(url), "{url} in {cast}");
     }
     let made = wait_call(&calls, "POST /youtube/v3/liveBroadcasts?").await;
@@ -2570,15 +2590,18 @@ async fn a_session_on_connected_accounts_makes_its_own_events_publishes_them_and
     assert!(wait_call(&calls, "POST /youtube/v3/liveBroadcasts/bind").await.contains("id=B1&streamId=S1"));
     assert!(wait_call(&calls, "action=register").await.contains("urn:li:person:m123"));
     assert!(wait_call(&calls, "POST /2/sources").await.contains("us-west-1"));
-    assert!(!calls.lock().unwrap().iter().any(|x| x.contains("ugcPosts") || x.contains("POST /2/broadcasts")), "nothing's published before the stream arrives");
+    let fb = wait_call(&calls, "POST /v26.0/222/live_videos").await;
+    assert!(fb.contains("\"status\":\"UNPUBLISHED\"") && fb.contains("\"title\":\"Launch\"") && fb.contains("auth=Bearer fb-page-token-222"), "{fb}");
+    assert!(!calls.lock().unwrap().iter().any(|x| x.contains("ugcPosts") || x.contains("POST /2/broadcasts") || x.contains("LIVE_NOW")), "nothing's published before the stream arrives");
 
     // The stream arrives at each: LinkedIn's post and X's broadcast go out.
     let event = json!({"id":"e-plat-1","event":"egress_updated","createdAt":1000,"egressInfo":{"egressId":"EG_CAST","roomName":ROOM,"status":"EGRESS_ACTIVE","streamResults":[
-        {"url":"rtmps://8.8.8.8/live2/{yt-...ame}","status":"ACTIVE"},{"url":"rtmps://8.8.8.8:2935/live/{li-...t-1}","status":"ACTIVE"},{"url":"rtmps://8.8.8.8:443/x/{x-s...key}","status":"ACTIVE"}]}});
+        {"url":"rtmps://8.8.8.8/live2/{yt-...ame}","status":"ACTIVE"},{"url":"rtmps://8.8.8.8:2935/live/{li-...t-1}","status":"ACTIVE"},{"url":"rtmps://8.8.8.8:443/x/{x-s...key}","status":"ACTIVE"},{"url":"rtmps://8.8.8.8:443/rtmp/{fb-...key}","status":"ACTIVE"}]}});
     assert_eq!(c.webhook(event.clone()).await, StatusCode::OK);
     let post = wait_call(&calls, "POST /v2/ugcPosts").await;
     assert!(post.contains("urn:li:digitalmediaAsset:A1") && post.contains("LIVE_VIDEO") && post.contains("\"text\":\"Launch\""), "{post}");
     assert!(wait_call(&calls, "POST /2/broadcasts").await.contains("\"source_id\":\"1999999999999999999\""));
+    assert!(wait_call(&calls, "POST /v26.0/777?").await.contains("\"status\":\"LIVE_NOW\""));
     // Once only, however often it's reported.
     let mut again = event;
     again["id"] = json!("e-plat-2");
@@ -2595,6 +2618,7 @@ async fn a_session_on_connected_accounts_makes_its_own_events_publishes_them_and
     assert_eq!(link("youtube"), "https://www.youtube.com/watch?v=B1");
     assert_eq!(link("linkedin"), "https://www.linkedin.com/video/live/urn:li:ugcPost:P1");
     assert_eq!(link("x"), "https://x.com/i/broadcasts/XB1");
+    assert_eq!(link("meta"), "https://www.facebook.com/launchco/videos/888/");
     assert!(!links.to_string().contains("stream-key") && !links.to_string().contains("li-ingest"), "{links}");
 
     // Ending the session ends each event.
@@ -2602,6 +2626,7 @@ async fn a_session_on_connected_accounts_makes_its_own_events_publishes_them_and
     assert!(wait_call(&calls, "POST /youtube/v3/liveBroadcasts/transition").await.contains("broadcastStatus=complete&id=B1"));
     assert!(wait_call(&calls, "action=end").await.contains("urn:li:digitalmediaAsset:A1"));
     assert!(wait_call(&calls, "PUT /2/broadcasts/XB1/state").await.contains("END"));
+    wait_call(&calls, "POST /v26.0/777?end_live_video=true").await;
     // X's source is kept for next time; the others are made again.
     c.room(2).await;
     c.room(1).await;
@@ -2619,7 +2644,10 @@ async fn a_platform_that_wont_make_the_event_fails_only_itself() {
     let cookie = c.sign_in().await;
     let crew = c.crew().await;
     c.connect_platform(&cookie, "youtube").await;
-    c.destinations(json!([{"platform": "youtube", "connected": true, "armed": true}, dest("meta", true)])).await;
+    let (status, _) = c.destinations(json!([{"platform": "youtube", "connected": true, "armed": true}, dest("meta", true), dest("instagram", true)])).await;
+    assert_eq!(status, StatusCode::OK);
+    // Instagram has no API to go live through: a stream key only.
+    assert_eq!(c.destinations(json!([{"platform": "instagram", "connected": true, "armed": true}])).await.0, StatusCode::BAD_REQUEST);
     // The account is disconnected after it was turned on.
     c.admin("POST", "/platforms/youtube/disconnect", Some(&cookie), None).await;
     c.enter(&crew.host, "Maya", CLIENT).await;
@@ -2627,5 +2655,5 @@ async fn a_platform_that_wont_make_the_event_fails_only_itself() {
     let snap = c.snapshot(&crew.host, CLIENT).await;
     assert_eq!(snap["state"]["phase"], "live");
     let cast = c.fake.calls.lock().unwrap().iter().find(|x| x.starts_with("cast:")).cloned().unwrap();
-    assert!(cast.contains("meta-") && !cast.contains("yt-"), "{cast}");
+    assert!(cast.contains("meta-") && cast.contains("instagram-") && !cast.contains("yt-"), "{cast}");
 }

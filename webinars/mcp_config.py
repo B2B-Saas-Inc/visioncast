@@ -1156,7 +1156,7 @@ def _ticket_tools():
          "inputSchema": _schema({"occurrenceId": _UUID, "settings": {"type": "object"}, "theme": {"type": "object"}, "survey": {"type": ["object", "null"]}}, ["occurrenceId"])},
         {"name": "get_session_live_destinations", "scopes": provision, "readOnly": True,
          "handler": lambda a, k: _mgmt(h.occurrence_live_destinations, "GET", k, pk=a["occurrenceId"]),
-         "description": "Where a live session broadcasts (YouTube, Meta, X, LinkedIn). Stream keys are masked.",
+         "description": "Where a live session broadcasts (YouTube, Facebook, X, LinkedIn, Instagram). Stream keys are masked.",
          "inputSchema": _schema({"occurrenceId": _UUID}, ["occurrenceId"])},
         {"name": "update_session_live_destinations", "scopes": provision, "gated": True, "handler": update_session_live_destinations,
          "description": "Sets where a live session broadcasts. Keys are set-only: a blank key keeps the one stored. Gated.",

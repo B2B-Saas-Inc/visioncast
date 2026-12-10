@@ -2016,12 +2016,13 @@
     });
   }
 
-  var PLATFORM_NAMES = { youtube: "YouTube", meta: "Meta", x: "X", linkedin: "LinkedIn" };
+  var PLATFORM_NAMES = { youtube: "YouTube", meta: "Facebook", x: "X", linkedin: "LinkedIn", instagram: "Instagram" };
   var PLATFORM_TIPS = {
     youtube: "On YouTube, the event starts by itself only if auto-start is on. Otherwise press Go live in YouTube Studio.",
-    meta: "Press Go live in Meta's Live Producer once the stream shows there.",
+    meta: "Press Go live in Facebook's Live Producer once the stream shows there.",
     x: "Press Go live in X's Media Studio once the stream shows there.",
-    linkedin: "Press Go live in LinkedIn's Live Studio once the preview shows there."
+    linkedin: "Press Go live in LinkedIn's Live Studio once the preview shows there.",
+    instagram: "Press Go live in Instagram once the preview shows there."
   };
   var CONNECTED_TIP = "Through the connected account: its event is made, published and ended there for you.";
   var STATE_LABELS = { off: "Off", starting: "Connecting", live: "Sending", failed: "Failed" };

@@ -760,7 +760,7 @@
         api("/saved-destinations", "PUT", { destinations: rows }).then(function () { keys(); saved("Saved."); }).catch(fail);
       });
       page.appendChild(h("div", { class: "box admin-box" }, h("h2", { text: "Saved stream keys" }),
-        h("p", { class: "muted", text: "Optional. For keys you reuse across sessions. You still turn a platform on per session. LinkedIn issues a new key for each stream, so it's set per session." }), form));
+        h("p", { class: "muted", text: "Optional. For keys you reuse across sessions. You still turn a platform on per session. LinkedIn and Instagram issue a new key for each stream, so they're set per session." }), form));
     }).catch(fail);
   }
 
@@ -788,6 +788,9 @@
         extra.push(h("label", { text: "Page" }), select("owner", p.owners.map(function (o) { return [o.urn, o.name]; }), p.owner || p.owners[0].urn));
       }
       extra.push(h("label", { text: "Ingest region" }), select("region", LINKEDIN_REGIONS.map(function (r) { return [r, r.replace(/_/g, " ").toLowerCase()]; }), p.region || "WEST_US"));
+    }
+    if (p.platform === "meta" && p.owners.length) {
+      extra.push(h("label", { text: "Page" }), select("owner", p.owners.map(function (o) { return [o.urn, o.name]; }), p.owner || p.owners[0].urn));
     }
     if (p.platform === "x") {
       extra.push(h("label", { text: "Ingest region" }), h("input", { name: "region", value: p.region, placeholder: "us-west-1", spellcheck: "false" }));
@@ -822,7 +825,7 @@
       var page = $("page-platforms");
       page.textContent = "";
       page.appendChild(h("div", { class: "box admin-box" }, h("h2", { text: "Platform accounts" }),
-        h("p", { class: "muted", text: "Optional, instead of pasting stream keys. Register your own app with YouTube, LinkedIn or X and get its live streaming API approved there yourself; this project doesn't come with access. Enter the app's client ID and secret here and connect the channel, profile, Page or account once. Then turn the platform on for a session with \"Go live through the connected account\": the session makes its own event there, publishes it once the stream arrives and ends it afterwards." })));
+        h("p", { class: "muted", text: "Optional, instead of pasting stream keys. Register your own app with YouTube, LinkedIn, X or Facebook and get its live streaming API approved there yourself; this project doesn't come with access. Enter the app's client ID and secret here and connect the channel, profile, Page or account once. Then turn the platform on for a session with \"Go live through the connected account\": the session makes its own event there, publishes it once the stream arrives and ends it afterwards. Instagram has no public API for going live, so it stays a stream key on the session." })));
       d.platforms.forEach(function (p) { page.appendChild(platformBox(p)); });
       var shown = outcome && CONNECT_OUTCOMES[outcome];
       if (shown && shown[0] === "ok") { saved(shown[1]); }
