@@ -1,20 +1,30 @@
-"""Reconcile one explicitly enabled occurrence against its calendar. No background activation."""
+"""Reconcile one explicitly enabled occurrence against its calendar. No background activation.
+
+Configuration comes from the studio (Connect > Luma: calendar ID and an encrypted, set-only API key)
+or, when that's empty, from the LUMA_* settings. An occurrence is synced only once it's switched on
+from its session page, or listed in LUMA_OCCURRENCE_IDS.
+"""
 import hashlib
 import json
 import re
 from urllib.parse import urlencode
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from webinars.calendar_links import room_link
+from webinars.crypto import DecryptionError, decrypt_secret, encrypt_secret
 from webinars.hosting import base
-from webinars.models import LumaEventLink, LumaGuestLink, Occurrence, Registration
+from webinars.models import LumaCalendar, LumaEventLink, LumaGuestLink, Occurrence, Registration
 from webinars.normalization import FieldError, email_key, normalize_email
 from webinars.payments import effective_price
 from webinars.registration import register
 
 HOST = 'public-api.luma.com'
+_CALENDAR = re.compile(r'^cal-[A-Za-z0-9]{4,120}$')
+_KEY = re.compile(r'^[\x21-\x7e]{16,512}$')
 
 
 class SyncError(Exception):
@@ -119,8 +129,159 @@ def _sync_guests(link, call):
     return ', '.join(f'{k}={v}' for k, v in counts.items())
 
 
+def configured_calendar():
+    return LumaCalendar.objects.order_by('created_at').first()
+
+
+def credentials():
+    """``(api_key, calendar_id, source)``: the studio's settings when a calendar is saved there,
+    otherwise LUMA_API_KEY and LUMA_CALENDAR_ID. ``source`` is 'studio', 'environment' or ''."""
+    row = configured_calendar()
+    if row is not None and row.calendar_id:
+        try:
+            key = decrypt_secret(row.api_key_encrypted) if row.api_key_encrypted else ''
+        except DecryptionError:
+            key = ''
+        return key, row.calendar_id, 'studio'
+    key, calendar = settings.LUMA_API_KEY, settings.LUMA_CALENDAR_ID
+    return key, calendar, 'environment' if key or calendar else ''
+
+
+def is_enabled(occurrence_id):
+    if str(occurrence_id) in settings.LUMA_OCCURRENCE_IDS:
+        return True
+    return LumaEventLink.objects.filter(pk=occurrence_id, enabled=True).exists()
+
+
+def problem(occ):
+    """Why this occurrence can't be synced now, or None."""
+    if occ.status == 'cancelled':
+        return None  # cancellation is handled (with confirmation) by sync
+    if occ.status != 'scheduled' or occ.event.visibility == 'draft':
+        return 'Only published, scheduled sessions sync to Luma.'
+    if effective_price(occ) or occ.capacity is not None:
+        return 'Only free sessions without a seat limit sync to Luma.'
+    return None
+
+
+def _caller(key, transport):
+    def call(path, data=None, *, query=None):
+        url = f'https://{HOST}/v1/{path}' + ('?' + urlencode(query) if query else '')
+        try:
+            return base.send(transport or base.default_transport, {HOST}, path, 'POST' if data is not None else 'GET',
+                             url, json_body=data, headers={'x-luma-api-key': key}, side_effect=data is not None)
+        except base._Stop as exc:
+            error = Uncertain if exc.outcome.kind == 'unknown' else SyncError
+            raise error(exc.outcome.error) from None
+    return call
+
+
+def _check_scope(call, calendar):
+    scope = call('api-keys/get-self').get('scope') or {}
+    if scope.get('type') != 'calendar' or (scope.get('calendar') or {}).get('id') != calendar:
+        raise SyncError('Calendar key scope does not match configuration')
+
+
+def save_calendar(*, calendar_id='', api_key='', user=None):
+    """Create or update the studio's Luma calendar. The key is set-only: blank keeps the stored one,
+    except that a new calendar ID needs its own key."""
+    from webinars.audit import audit
+
+    calendar_id, api_key = (calendar_id or '').strip(), (api_key or '').strip()
+    errors = {}
+    if calendar_id and not _CALENDAR.match(calendar_id):
+        errors['calendar_id'] = "Use the calendar's ID, which starts with cal-."
+    if api_key and not _KEY.match(api_key):
+        errors['api_key'] = "That doesn't look like a Luma API key."
+    if api_key and not calendar_id:
+        errors.setdefault('calendar_id', 'Add the calendar ID the key belongs to.')
+    with transaction.atomic():
+        row = LumaCalendar.objects.select_for_update().order_by('created_at').first() or LumaCalendar()
+        if calendar_id and calendar_id != row.calendar_id and not api_key:
+            errors.setdefault('api_key', 'Enter the API key for this calendar.')
+        if errors:
+            raise ValidationError(errors)
+        if calendar_id != row.calendar_id or api_key:
+            row.checked_at, row.check_result = None, ''
+        if calendar_id != row.calendar_id:
+            row.api_key_encrypted = ''  # a key belongs to its calendar
+        row.calendar_id = calendar_id
+        if api_key:
+            row.api_key_encrypted = encrypt_secret(api_key)
+        row.save()
+    audit('luma.calendar_saved', user=user, obj=row, key_changed=bool(api_key))
+    return row
+
+
+def forget_calendar(user=None):
+    """Remove the studio's calendar and key. Events and guests already on Luma stay there."""
+    from webinars.audit import audit
+
+    row = configured_calendar()
+    if row is not None:
+        row.calendar_id, row.api_key_encrypted, row.checked_at, row.check_result = '', '', None, ''
+        row.save()
+        audit('luma.calendar_removed', user=user, obj=row)
+
+
+def check_connection(transport=None):
+    """Ask Luma which calendar the key belongs to (read only). Returns a message; records it."""
+    key, calendar, source = credentials()
+    if not key or not calendar:
+        raise SyncError('Add the calendar ID and API key first')
+    try:
+        _check_scope(_caller(key, transport), calendar)
+        result = f'Connected to {calendar}.'
+    except SyncError as exc:
+        result = f'Check failed: {exc}'
+    if source == 'studio':
+        LumaCalendar.objects.filter(pk=configured_calendar().pk).update(checked_at=timezone.now(), check_result=result[:300])
+    return result
+
+
+def enable(occ, enabled, user=None):
+    """Opt an occurrence in or out. Opting out keeps the Luma event, its guests and the stored link."""
+    from webinars.audit import audit
+
+    link = LumaEventLink.objects.filter(pk=occ.pk).first()
+    if link is None and not enabled:
+        return None
+    if link is None:
+        link = LumaEventLink.objects.create(occurrence=occ, enabled=True)
+    elif link.enabled != enabled:
+        link.enabled = enabled
+        link.save(update_fields=['enabled'])
+    audit('luma.event_opt_in' if enabled else 'luma.event_opt_out', user=user, obj=occ)
+    return link
+
+
+_LABELS = (('imported', 'brought in from Luma'), ('exported', 'added to Luma'),
+           ('matched', 'already on both lists'), ('needs_review', 'to review'))
+
+
+def describe(result):
+    """A guest-count summary (``imported=1, exported=0, ...``) in words; anything else unchanged."""
+    counts = dict(part.split('=', 1) for part in (result or '').split(', ') if '=' in part)
+    if set(counts) != {k for k, _ in _LABELS}:
+        return result
+    words = [f'{counts[k]} {label}' for k, label in _LABELS if counts[k] != '0']
+    return 'Event up to date; guests: ' + (', '.join(words) if words else 'no changes')
+
+
+def run(occurrence_id, **kwargs):
+    """``sync`` that records the outcome on the session's link, for the studio and the command."""
+    try:
+        result = sync(occurrence_id, **kwargs)
+    except SyncError as exc:
+        LumaEventLink.objects.filter(pk=occurrence_id).update(last_error=str(exc)[:300])
+        raise
+    if kwargs.get('apply'):
+        LumaEventLink.objects.filter(pk=occurrence_id).update(synced_at=timezone.now(), last_result=result[:300], last_error='')
+    return result
+
+
 def sync(occurrence_id, *, apply=False, confirm_cancel='', transport=None):
-    if str(occurrence_id) not in settings.LUMA_OCCURRENCE_IDS:
+    if not is_enabled(occurrence_id):
         return 'disabled'
     occ = Occurrence.objects.select_related('event').get(pk=occurrence_id)
     link = LumaEventLink.objects.filter(pk=occ.pk).first()
@@ -139,23 +300,15 @@ def sync(occurrence_id, *, apply=False, confirm_cancel='', transport=None):
         raise SyncError('Only free events without a seat limit are supported')
     if not apply:
         return 'dry run: ' + ('cancel' if occ.status == 'cancelled' else 'sync linked event and guests' if link and link.event_id else 'create event and sync guests')
-    if not settings.LUMA_API_KEY or not settings.LUMA_CALENDAR_ID:
+    key, calendar, _source = credentials()
+    if not key or not calendar:
         raise SyncError('Luma configuration missing: calendar ID and API key required')
-
-    def call(path, data=None, *, query=None):
-        url = f'https://{HOST}/v1/{path}' + ('?' + urlencode(query) if query else '')
-        try:
-            return base.send(transport or base.default_transport, {HOST}, path, 'POST' if data is not None else 'GET',
-                             url, json_body=data, headers={'x-luma-api-key': settings.LUMA_API_KEY}, side_effect=data is not None)
-        except base._Stop as exc:
-            error = Uncertain if exc.outcome.kind == 'unknown' else SyncError
-            raise error(exc.outcome.error) from None
-
-    calendar = settings.LUMA_CALENDAR_ID
-    scope = call('api-keys/get-self').get('scope') or {}
-    if scope.get('type') != 'calendar' or (scope.get('calendar') or {}).get('id') != calendar:
-        raise SyncError('Calendar key scope does not match configuration')
+    call = _caller(key, transport)
+    _check_scope(call, calendar)
     link, _ = LumaEventLink.objects.get_or_create(occurrence=occ, defaults={'calendar_id': calendar})
+    if not link.calendar_id and not link.event_id:
+        link.calendar_id = calendar
+        link.save(update_fields=['calendar_id'])
     if link.calendar_id != calendar:
         raise SyncError('Linked event belongs to another calendar')
     if not LumaEventLink.objects.filter(pk=link.pk, busy=False).update(busy=True):

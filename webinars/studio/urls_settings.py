@@ -1,7 +1,7 @@
 from django.urls import path
 
 from webinars.studio import views_settings as v
-from webinars.studio import views_linkedin, views_tracking
+from webinars.studio import views_linkedin, views_luma, views_tracking
 
 urlpatterns = [
     path("tracking/", views_tracking.tracking, name="tracking"),
@@ -31,4 +31,8 @@ urlpatterns = [
     path("linkedin/disconnect", views_linkedin.disconnect, name="linkedin-disconnect"),
     path("linkedin/sync", views_linkedin.sync_now, name="linkedin-sync"),
     path("sessions/<uuid:pk>/linkedin", views_linkedin.session_linkedin, name="session-linkedin"),
+    path("luma/", views_luma.settings_page, name="luma"),
+    path("luma/check", views_luma.check, name="luma-check"),
+    path("luma/remove", views_luma.remove, name="luma-remove"),
+    path("sessions/<uuid:pk>/luma", views_luma.session_luma, name="session-luma"),
 ]

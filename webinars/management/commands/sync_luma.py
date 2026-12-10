@@ -2,7 +2,7 @@ import uuid
 
 from django.core.management.base import BaseCommand, CommandError
 
-from webinars.luma import SyncError, sync
+from webinars.luma import SyncError, run
 from webinars.models import Occurrence
 
 
@@ -17,7 +17,7 @@ class Command(BaseCommand):
 
     def handle(self, occurrence_id, apply, confirm_cancel, **options):
         try:
-            return sync(occurrence_id, apply=apply, confirm_cancel=confirm_cancel)
+            return run(occurrence_id, apply=apply, confirm_cancel=confirm_cancel)
         except Occurrence.DoesNotExist:
             raise CommandError('Occurrence not found') from None
         except SyncError as exc:
