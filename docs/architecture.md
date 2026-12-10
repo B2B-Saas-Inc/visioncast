@@ -50,10 +50,11 @@ and team invitations ([email.md](email.md)).
 | `webinars/covers.py`, `webinars/svg.py` | Image uploads re-encoded from pixels; SVG sponsor logos rebuilt against an allowlist |
 | `webinars/feeds.py` | RSS feeds of upcoming and past events |
 | `webinars/luma.py` | Optional Luma event and guest sync, run by `sync_luma` (`luma.md`) |
+| `webinars/linkedin.py`, `linkedin_views.py`, `studio/views_linkedin.py` | Optional LinkedIn Events app: company page events, Lead Sync RSVPs, Sign in with LinkedIn (`/linkedin/sign-in`, `/linkedin/callback`, `linkedin-handoff`), Share on LinkedIn (`/linkedin/share/<slug>`); run by `sync_linkedin` (`linkedin.md`) |
 | `webinars/mcp.py`, `mcp_config.py`, `mcp_resources.py` | MCP server (`mcp.md`) |
 | `webinars/studio/*` | The marketer studio (`studio.md`) |
 | `webinars/admin.py` | Marketing admin UI, role-aware PII masking, outbox retry action |
-| `webinars/management/commands/*` | `bootstrap_admin`, `create_api_key`, `run_worker`, `purge_personal_data`, `sync_roles`, `set_destination_secret`, `show_version`, `seed_public_demo`, `connect_live_server`, `sync_luma` |
+| `webinars/management/commands/*` | `bootstrap_admin`, `create_api_key`, `run_worker`, `purge_personal_data`, `sync_roles`, `set_destination_secret`, `show_version`, `seed_public_demo`, `connect_live_server`, `sync_luma`, `sync_linkedin` |
 | `tests/` | pytest-django suite (PostgreSQL required for concurrency tests) |
 | `Dockerfile`, `compose.yaml`, `.env.example`, `requirements.txt`, `pyproject.toml` | Deployment |
 | `docs/*` | API reference/OpenAPI, management API, field mapping guide, webhooks, security, threat model, operations |
@@ -244,8 +245,8 @@ Between batches the worker also runs side sweeps, each isolated so a failure nev
 paid-ticket reconciliation, providers' personal links, and for your own live server, engagement and
 the live room's status (`webinars/hosting/room_status.py`: about once a minute per session near its
 time, and every 2 minutes a check for rooms deleted on the live server). The same status sync sends the
-live room its sponsors when they changed. The Luma sync is not a worker sweep: it runs only when
-`sync_luma` is run.
+live room its sponsors when they changed. The Luma and LinkedIn syncs are not worker sweeps: they run only when
+`sync_luma` or `sync_linkedin` is run (or **Sync now** in the studio for LinkedIn).
 
 ## Roles
 

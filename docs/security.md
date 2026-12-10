@@ -62,6 +62,18 @@ Details in [sponsors.md](sponsors.md).
 - **SVG logos** are parsed and rebuilt against an allowlist (`webinars/svg.py`): no DOCTYPE or entities, scripts, event handlers, `foreignObject`, embedded images, links, animation or external references. They're served with `nosniff` and a sandboxing CSP. Event covers, card images and the brand logo stay raster.
 - **Invoices** move no money through VisionCast. `paid`, `void` and `uncollectible` are set only by signed Stripe webhooks that match the invoice, mode, currency and amount; refunds are recorded, not made.
 
+## LinkedIn Events app
+
+Details in [linkedin.md](linkedin.md).
+
+- **Credentials**: the deployer brings their own LinkedIn app. The client secret and the company page's access and refresh tokens are Fernet-encrypted with `INTEGRATION_MASTER_KEY`, set-only in the studio, and never returned by any page or API. Changing the client or organization, or **Disconnect**, forgets the tokens. Settings are Administrator or superuser only.
+- **Egress** goes only to `www.linkedin.com` and `api.linkedin.com`, pinned in code, through the same SSRF-checked transport as hosting providers. Errors are stored without response bodies.
+- **OAuth**: `state` lives in a signed, 10-minute, `HttpOnly` cookie and is checked on `/linkedin/callback`; one redirect URL serves connect, sign-in and share, told apart by the signed state. Connecting requires a logged-in Administrator at callback time as well as at start.
+- **Sign in with LinkedIn**: only a LinkedIn-verified email is accepted; existing details are never overwritten. The return page must be https on `THANK_YOU_REDIRECT_HOSTS`. The browser gets a single-use, 10-minute ticket in a URL fragment (not sent to servers or in referrers); only its SHA-256 is stored, and redeeming it through the proxy or same-origin route binds the usual capability cookie and returns missing field keys only. Redemption is rate-limited. No member token is kept.
+- **Share on LinkedIn**: posting uses a one-off member token with `w_member_social`, after the person edits and confirms the text on a `no-store` page; the token is discarded.
+- **RSVP import** goes through `registration.register` like any registration. Responses without an email, for paid or full sessions, or missing required fields are held for review, not registered. Imported response IDs are kept after erasure so a person isn't re-imported.
+- **Removal** of a LinkedIn event is never automatic: an Administrator types the event ID to confirm.
+
 ## Your own live server
 
 The LiveKit add-on ([live/README.md](../live/README.md)) runs on a separate server.

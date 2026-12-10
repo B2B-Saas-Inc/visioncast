@@ -252,7 +252,9 @@ Rollback:
   `skipped_late` (not sent) — expected after worker downtime.
 * **Not in the worker**: the optional Luma sync runs only when `manage.py sync_luma
   <occurrence> --apply` is run, one occurrence per command, never overlapping; schedule it
-  with host cron only after a supervised first run ([luma.md](luma.md)).
+  with host cron only after a supervised first run ([luma.md](luma.md)). The optional LinkedIn
+  sync likewise runs only from `manage.py sync_linkedin` (schedule it every 15 minutes) or
+  **Sync now** in the studio; overlapping runs skip events already being synced ([linkedin.md](linkedin.md)).
 
 ## 7. Retention and erasure
 

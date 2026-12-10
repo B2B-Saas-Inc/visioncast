@@ -82,6 +82,6 @@ covers D1, D2, D5, D6, D9, D10, D12 and D13 with scripts and
 | D8 | Stripe webhook endpoint with the five events from [tickets.md](tickets.md), plus `invoice.paid`, `invoice.voided` and `invoice.marked_uncollectible` if sponsors are billed ([sponsors.md](sponsors.md#billing)) | §2 |
 | D9 | `INTEGRATION_MASTER_KEY` outside backups; scheduled `deploy/backup.sh --encrypt-to …`; restore drill with `deploy/restore.sh` on the target host | §2 |
 | D10 | Cron for `purge_personal_data` | §2 |
-| D11 | Existing deployments: `deploy/upgrade.sh --image <image>` (migrates through 0025, `sync_roles`); marketers to `/studio/` | §2 |
+| D11 | Existing deployments: `deploy/upgrade.sh --image <image>` (migrates through 0026, `sync_roles`); marketers to `/studio/` | §2 |
 | D12 | `manage.py check` on every deploy | §4 |
 | D13 | Pin `WEBINAR_IMAGE` to the exact published tag (or the locally built `<version>-<commit>` tag) in `.env`; never `latest` | §2 |

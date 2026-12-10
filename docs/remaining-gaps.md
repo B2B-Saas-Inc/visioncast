@@ -23,6 +23,7 @@ Must be closed or explicitly accepted by the owner before production use.
 | R15 | **Real webhook receiver(s)** the owner will use (the receiver contract is verified offline only). The **Zapier, Make and n8n recipes** ran only as a Node simulation on backend-signed fixtures: import each on a real account/instance (Make blueprint structure and n8n node parameter names are the likeliest to need adjustment). |
 | R16 | **Kit compatibility on the owner's real sites.** Fresh-install verification covered WordPress 7.1 / PHP 8.2 (block, shortcode, WP Super Cache, `/blog/` subdirectory), Next 16 self-hosted, SvelteKit 3 / Svelte 5, Astro 7 (behind nginx), Nuxt 4 (behind nginx), a static snippet behind nginx, and the four CMS schemas with vendor packages. **Not verified here:** https hosts other than localhost, CDN caches in front of `/webinar-api`, Vercel route handlers, real Webflow/Framer hosting, paid sessions through a kit, Next 14/15, Nuxt 3, Svelte 4, Astro middleware mode, WordPress multisite. |
 | R17 | **Web calendar deep links** (Google/Outlook/Microsoft 365) against the live services, or accept unverified. |
+| R31 | **LinkedIn Events app** ([linkedin.md](linkedin.md)) with the deployer's own LinkedIn app and approved products: company page event create, update and post deletion; Lead Sync RSVP import; Sign in with LinkedIn on a real form page; member share. Offline tests use a fake LinkedIn transport only. Off until configured in the studio. |
 | R30 | **Luma sync** ([luma.md](luma.md)) against a test calendar with a calendar API key: event create and update, guest import and asynchronous guest add, and the confirmed cancellation. Offline tests use an in-memory fake calendar only. Off until `LUMA_OCCURRENCE_IDS` names an occurrence. |
 
 ### 1c. Owner policy acceptances
@@ -60,8 +61,10 @@ Must be closed or explicitly accepted by the owner before production use.
   three `invoice.*` events if sponsors are billed ([sponsors.md](sponsors.md#billing)).
 - If Luma sync is used: `LUMA_*` in the environment and a scheduled `sync_luma` per approved
   occurrence, after a first supervised run ([luma.md](luma.md)).
+- If the LinkedIn Events app is used: https `PUBLIC_BASE_URL` registered as the app's redirect URL, form
+  page hosts on `THANK_YOU_REDIRECT_HOSTS` for sign-in, and a scheduled `sync_linkedin` ([linkedin.md](linkedin.md)).
 - Cron for `purge_personal_data` (now also blanks attendance-import rows).
-- Existing deployments: `deploy/upgrade.sh --image <image>` (backup, `migrate` through 0025,
+- Existing deployments: `deploy/upgrade.sh --image <image>` (backup, `migrate` through 0026,
   restart, `sync_roles`, health); with the `deploy/production/` layout, `update.sh`.
 - Launch acceptance in [implementation-guide.md §11.1](implementation-guide.md#111-launch-acceptance-run-on-staging-record-results-in-validationmd) on staging.
 

@@ -87,6 +87,7 @@ flowchart LR
 * **Identity that doesn't create duplicates.** PostHog, Amplitude and Mixpanel identify people by verified email, and VisionCast merges in the anonymous visitor ID your website already tracked.
 * **Consent and attribution.** Analytics, advertising and SMS consent travel with every registration and gate every integration. UTMs, click IDs and first-party cookies are captured only with the matching consent, with separate first-touch and registration-touch records.
 * **Luma sync** (optional, off by default). Gives each allowlisted session its own Luma event and swaps guests both ways, run by the `sync_luma` command. [docs/luma.md](docs/luma.md)
+* **LinkedIn Events app** (optional, bring your own LinkedIn app). Publishes opted-in sessions as events on your company page, imports RSVPs from the event's LinkedIn registration form as regular registrations, offers *Continue with LinkedIn* on the RSVP form so people fill in only what LinkedIn didn't share (plus their profile URL), and adds *Share on LinkedIn* to every share button. You get API access from LinkedIn yourself and enter the client ID and secret in the studio under **Connect › LinkedIn**. [docs/linkedin.md](docs/linkedin.md)
 * **Signed webhooks.** Timestamped HMAC signatures, stable delivery IDs, per-destination data groups, and ready recipes for Zapier, Make and n8n. [docs/webhooks.md](docs/webhooks.md)
 * **Attendance from the source.** Pull attendance from Zoom, your own LiveKit server, Riverside (unverified) or a file from any provider. It never runs automatically and never guesses an ambiguous match. [docs/hosting.md](docs/hosting.md)
 
@@ -142,7 +143,7 @@ Add sample events with `docker compose run --rm web manage seed_public_demo`. Th
 * The API key is printed once. It belongs in your first-party proxy (`sdk/proxy/`), never in page source or GTM.
 * The web port binds to `127.0.0.1:8000`: studio at `/studio/`, Django admin at `/admin/`, health at `/healthz`.
 * Container roles (`docker/entrypoint.sh`): `web` (gunicorn), `worker` (`run_worker`), `migrate` (explicit, never automatic) and `manage <args>`.
-* Other commands: `show_version [--verbose]`, `purge_personal_data --person <uuid> | --older-than-days N [--dry-run]`, `set_destination_secret`, `sync_roles`, `connect_live_server` ([live/README.md](live/README.md)), `sync_luma <occurrence> [--apply]` ([docs/luma.md](docs/luma.md)). Day-two operations: [docs/operations.md](docs/operations.md).
+* Other commands: `show_version [--verbose]`, `purge_personal_data --person <uuid> | --older-than-days N [--dry-run]`, `set_destination_secret`, `sync_roles`, `connect_live_server` ([live/README.md](live/README.md)), `sync_luma <occurrence> [--apply]` ([docs/luma.md](docs/luma.md)), `sync_linkedin [--occurrence <uuid> --apply]` ([docs/linkedin.md](docs/linkedin.md)). Day-two operations: [docs/operations.md](docs/operations.md).
 
 ### Use the published image
 
@@ -272,7 +273,7 @@ VisionCast is a pre-release. Here is exactly where it stands on **0.4.24-pre** (
 
 **Not yet proven**
 
-* Native integrations (Dub included), Stripe (paid tickets and sponsor invoices), Luma, hosting providers and the live server's YouTube, LinkedIn and X live APIs have only been tested against mocked vendor APIs. Each needs a live sandbox run before you rely on it. LiveKit is the exception: it runs on a public server, where video went through TURN over TLS on port 443 with nothing else allowed. It hasn't yet run a real session with people on phones, on Safari with a camera, or to a real streaming platform.
+* Native integrations (Dub included), Stripe (paid tickets and sponsor invoices), Luma, the LinkedIn Events app, hosting providers and the live server's YouTube, LinkedIn and X live APIs have only been tested against mocked vendor APIs. Each needs a live sandbox run before you rely on it. LiveKit is the exception: it runs on a public server, where video went through TURN over TLS on port 443 with nothing else allowed. It hasn't yet run a real session with people on phones, on Safari with a camera, or to a real streaming platform.
 * One website kit runs on a real production site (Astro 7 on Vercel, https behind Vercel's CDN, the proxy as a Vercel route handler, the vendored form script) serves the events pages from the studio. The WordPress, Next, SvelteKit, Nuxt, static and CMS kits were installed fresh in Docker only.
 * Nobody independent has run a security audit. The core app has had no load test. The live add-on has had an adversarial code review, a repeatable attack suite and a load test, all on one machine ([docs/validation.md](docs/validation.md)).
 
@@ -331,6 +332,7 @@ Issues and pull requests are welcome. Please include a test with every behaviour
 | [docs/waiting-room.md](docs/waiting-room.md), [docs/tickets.md](docs/tickets.md), [docs/hosting.md](docs/hosting.md), [docs/email.md](docs/email.md) | Waiting room, seats and paid tickets, hosting providers, operational and attendee email |
 | [docs/sponsors.md](docs/sponsors.md) | Sponsor library and tiers, placements, tracked links, results and CSVs, lead-sharing consent, report links, contracts and deliverables, Stripe invoices, the live room |
 | [docs/luma.md](docs/luma.md) | Optional Luma event and guest sync |
+| [docs/linkedin.md](docs/linkedin.md) | Optional LinkedIn Events app: company page events, LinkedIn RSVPs, Sign in with LinkedIn, Share on LinkedIn |
 | [docs/api-reference.md](docs/api-reference.md), [docs/management-api.md](docs/management-api.md), `GET /api/v1/openapi.json` | Public, registration, proxy and management APIs; OpenAPI 3.1 |
 | [docs/mcp.md](docs/mcp.md) | MCP server for AI assistants |
 | [docs/field-mapping.md](docs/field-mapping.md), [docs/field-dictionary.md](docs/field-dictionary.md), [docs/registration.schema.json](docs/registration.schema.json) | Form schema, field mapping, registration JSON Schema |
