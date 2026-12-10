@@ -9,7 +9,7 @@ use axum::{
     extract::{Path, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::Next,
-    response::{Html, IntoResponse, Redirect, Response},
+    response::{IntoResponse, Redirect, Response},
     Extension, Json,
 };
 use rand::Rng;
@@ -98,15 +98,15 @@ pub async fn require_admin(State(app): State<Arc<AppState>>, headers: HeaderMap,
 // ---- pages. Empty without a session: what's in them comes from the API, which checks.
 
 pub async fn login_page() -> Response {
-    ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../assets/login.html"))).into_response()
+    ([(header::CACHE_CONTROL, "no-store")], crate::app::stamped(include_str!("../assets/login.html"))).into_response()
 }
 
 pub async fn set_password_page(Path(_token): Path<String>) -> Response {
-    ([(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer")], Html(include_str!("../assets/login.html"))).into_response()
+    ([(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer")], crate::app::stamped(include_str!("../assets/login.html"))).into_response()
 }
 
 pub async fn admin_page() -> Response {
-    ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../assets/admin.html"))).into_response()
+    ([(header::CACHE_CONTROL, "no-store")], crate::app::stamped(include_str!("../assets/admin.html"))).into_response()
 }
 
 // ---- signing in

@@ -501,6 +501,32 @@ pub fn not_found_page() -> Response {
     (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")], Html(include_str!("../assets/not-found.html"))).into_response()
 }
 
+/// Pages name their scripts and styles with a version of the file's contents, so a browser that
+/// kept an old copy for an hour fetches the new one the moment a release changes it.
+pub fn stamped(html: &'static str) -> Html<String> {
+    use std::hash::{Hash, Hasher};
+    static VERSIONS: std::sync::OnceLock<Vec<(&'static str, String)>> = std::sync::OnceLock::new();
+    let versions = VERSIONS.get_or_init(|| {
+        let files: [(&'static str, &'static str); 5] = [
+            ("/assets/admin.js", include_str!("../assets/admin.js")),
+            ("/assets/room.css", include_str!("../assets/room.css")),
+            ("/assets/room.js", include_str!("../assets/room.js")),
+            ("/assets/stage.js", include_str!("../assets/stage.js")),
+            ("/assets/livekit-client.js", include_str!("../assets/vendor/livekit-client.umd.js")),
+        ];
+        files.iter().map(|(path, body)| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            body.hash(&mut hasher);
+            (*path, format!("{:012x}", hasher.finish() & 0xffff_ffff_ffff))
+        }).collect()
+    });
+    let mut out = html.to_string();
+    for (path, version) in versions {
+        out = out.replace(&format!("\"{path}\""), &format!("\"{path}?v={version}\""));
+    }
+    Html(out)
+}
+
 /// `/{slug}`, `/{slug}/lobby` and `/{slug}/green-room`: one page, which finds out who you are from
 /// the link you came in on.
 async fn session_page(State(state): State<Arc<AppState>>, Path(slug): Path<String>) -> Response {
@@ -510,8 +536,8 @@ async fn session_page(State(state): State<Arc<AppState>>, Path(slug): Path<Strin
             let csp = page_csp(&state.config, &images);
             match HeaderValue::from_str(&csp) {
                 Ok(csp) => ([(header::CACHE_CONTROL, HeaderValue::from_static("no-store")), (header::CONTENT_SECURITY_POLICY, csp)],
-                            Html(include_str!("../assets/room.html"))).into_response(),
-                Err(_) => ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../assets/room.html"))).into_response(),
+                            stamped(include_str!("../assets/room.html"))).into_response(),
+                Err(_) => ([(header::CACHE_CONTROL, "no-store")], stamped(include_str!("../assets/room.html"))).into_response(),
             }
         }
         _ => not_found_page(),
@@ -575,7 +601,7 @@ async fn program_page(State(state): State<Arc<AppState>>, Path(value): Path<Stri
     }
     let csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: https:; font-src 'self'; \
                connect-src 'self' ws: wss: http: https:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'";
-    ([(header::CACHE_CONTROL, "no-store"), (header::CONTENT_SECURITY_POLICY, csp)], Html(include_str!("../assets/room.html"))).into_response()
+    ([(header::CACHE_CONTROL, "no-store"), (header::CONTENT_SECURITY_POLICY, csp)], stamped(include_str!("../assets/room.html"))).into_response()
 }
 
 pub fn clean_name(name: &str, fallback: &str) -> String {
@@ -776,4 +802,20 @@ pub fn apply_event(store: &Store, event: &proto::WebhookEvent, received_at: i64)
         _ => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod stamped_tests {
+    use super::stamped;
+
+    #[test]
+    fn pages_name_their_scripts_by_content_and_leave_other_links_alone() {
+        let page = stamped(r#"<script src="/assets/admin.js"></script><link href="/assets/room.css"><img src="/assets/mark.svg">"#).0;
+        let version = page.split("/assets/admin.js?v=").nth(1).unwrap().split('"').next().unwrap();
+        assert_eq!(version.len(), 12);
+        assert!(version.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert!(page.contains("/assets/room.css?v="));
+        assert!(page.contains(r#""/assets/mark.svg""#));
+        assert_eq!(stamped(r#"<script src="/assets/admin.js">"#).0, stamped(r#"<script src="/assets/admin.js">"#).0);
+    }
 }
