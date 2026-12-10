@@ -68,7 +68,7 @@ def render(event_type="registration.created", b=None, cfg=None, attendance=None)
 
 
 # Added later with their own event types and data groups (tests/test_native_dub.py covers Dub's).
-OWN_EVENT_PROVIDERS = ("dub",)
+OWN_EVENT_PROVIDERS = ("dub", "posthog_sms")
 
 
 def test_defaults_unchanged_for_every_existing_provider():
