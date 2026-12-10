@@ -13,18 +13,16 @@
     <img src="/brand/icon" alt="" width="28" height="28">
     <h1>Live settings</h1>
     <span class="bar-gap"></span>
-    <span class="pill" id="who" hidden></span>
+    <button class="pill pill-btn" type="button" id="who" data-page="me" title="Your account" hidden></button>
     <button class="btn btn-bar" type="button" id="sign-out">Sign out</button>
   </header>
   <main class="admin-main" id="main" hidden>
     <nav class="admin-nav" aria-label="Settings">
       <button class="seg" type="button" data-page="sessions">Sessions</button>
-      <button class="seg" type="button" data-page="brand">Brand</button>
-      <button class="seg" type="button" data-page="keys">Saved stream keys</button>
-      <button class="seg" type="button" data-page="platforms">Platform accounts</button>
       <button class="seg" type="button" data-page="accounts" id="nav-accounts" hidden>People</button>
+      <button class="seg" type="button" data-page="brand">Brand</button>
+      <button class="seg" type="button" data-page="keys">Stream keys</button>
       <button class="seg" type="button" data-page="activity">Activity</button>
-      <button class="seg" type="button" data-page="me">Your account</button>
     </nav>
     <p class="error" id="admin-error" role="alert" hidden></p>
     <p class="notice ok" id="admin-saved" role="status" hidden></p>
