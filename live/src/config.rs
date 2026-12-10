@@ -61,6 +61,8 @@ pub struct Config {
     pub ticket_key: String,
     pub db_path: String,
     pub retention_days: i64,
+    /// Hours a live room can stand empty (nobody connected, nobody on the stage) before it's ended. 0 turns it off.
+    pub auto_end_hours: u32,
     pub recording: Option<RecordingStorage>,
     /// The recording's video bitrate in kbps: 1080p30 H.264 High, with 256 kbps AAC.
     pub recording_video_kbps: i32,
@@ -153,6 +155,10 @@ impl Config {
             video_ingress: env::var("LIVE_VIDEO_INGRESS").is_ok_and(|v| v == "1") || env::var("LIVE_INGRESS_URL").is_ok_and(|v| !v.is_empty()),
             db_path: env::var("LIVE_DB_PATH").unwrap_or_else(|_| "/data/live.sqlite3".to_string()),
             retention_days,
+            auto_end_hours: match env::var("LIVE_AUTO_END_HOURS") {
+                Ok(v) if !v.trim().is_empty() => v.trim().parse::<u32>().ok().filter(|h| *h <= 168).ok_or_else(|| "LIVE_AUTO_END_HOURS must be a whole number of hours from 0 to 168".to_string())?,
+                _ => 6,
+            },
             recording,
             platform_api_base: env::var("LIVE_PLATFORM_API_BASE").ok().filter(|v| !v.is_empty()),
             recording_video_kbps: env::var("LIVE_RECORDING_VIDEO_KBPS").ok().and_then(|v| v.parse().ok()).filter(|k| (2000..=50000).contains(k)).unwrap_or(12000),

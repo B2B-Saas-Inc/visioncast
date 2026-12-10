@@ -119,6 +119,7 @@ fn config(recording: bool) -> Config {
         max_video_bytes: 4 * 1024 * 1024,
         video_ingress: true,
         retention_days: 90,
+        auto_end_hours: 6,
         recording_video_kbps: 12000,
         platform_api_base: None,
         recording: recording.then(|| RecordingStorage {

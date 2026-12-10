@@ -646,12 +646,28 @@ impl AppState {
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(1));
             let mut idle = 0u32;
+            let mut abandoned_for = 0u32;
             loop {
                 tick.tick().await;
                 if let Err(err) = ticking.flush(&app) {
                     tracing::warn!(status = %err.0, "could not send updates");
                 }
                 let state = ticking.state();
+                // A session nobody ended and nobody is in: after a few hours it ends itself, so it
+                // stops showing as live and its recording and broadcasts stop with it.
+                let limit = app.config.auto_end_hours.saturating_mul(3600);
+                let abandoned = |s: &StudioState| s.phase == "live" && s.stage.is_empty() && ticking.tx.receiver_count() == 0;
+                abandoned_for = if limit > 0 && abandoned(&state) { abandoned_for + 1 } else { 0 };
+                if limit > 0 && abandoned_for >= limit {
+                    abandoned_for = 0;
+                    let _show = ticking.show_lock.lock().await;
+                    if abandoned(&ticking.state()) {
+                        tracing::warn!(room = %ticking.room, hours = app.config.auto_end_hours, "ending a live session nobody has been in");
+                        if let Err(err) = end_session(&app, &ticking, &ticking.room).await {
+                            tracing::warn!(status = %err.0, "could not end an abandoned session");
+                        }
+                    }
+                }
                 let needed = ticking.tx.receiver_count() > 0 || state.phase == "live" || state.simulive.as_ref().is_some_and(|sim| state.phase != "ended" && !sim.started);
                 idle = if needed { 0 } else { idle + 1 };
                 if idle >= HUB_IDLE_SECONDS {
