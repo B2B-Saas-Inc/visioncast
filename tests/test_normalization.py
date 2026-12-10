@@ -26,7 +26,7 @@ def _form(**kw):
 
 
 def test_canonical_fields_contract():
-    assert CANONICAL_FIELDS == ["email", "phone", "firstName", "lastName", "name", "company", "jobTitle", "companySize"]
+    assert CANONICAL_FIELDS == ["email", "phone", "firstName", "lastName", "name", "company", "jobTitle", "companySize", "linkedinUrl"]
 
 
 def test_canonical_keys_pass_through():

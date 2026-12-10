@@ -1,0 +1,6 @@
+{% extends "linkedin/base.html" %}
+{% block content %}
+<h1>{{ title }}</h1>
+<p>{{ message }}</p>
+{% if link %}<a class="btn" href="{{ link }}" rel="noopener">{{ link_label }}</a>{% endif %}
+{% endblock %}

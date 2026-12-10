@@ -120,7 +120,7 @@ def test_profile_query_parameters_required(spec):
     for path in ("/api/v1/profile", "/webinar-api/profile"):
         params = {p["name"]: p for p in spec["paths"][path]["get"]["parameters"]}
         assert params["occurrenceId"]["required"] and params["formVersion"]["required"]
-        assert set(_schema(spec, path, "get", "200")["properties"]) == {"recognized", "missingFields", "formVersion"}
+        assert set(_schema(spec, path, "get", "200")["properties"]) == {"recognized", "missingFields", "formVersion", "linkedin"}
 
 
 def _assert_covers(spec, schema, payload, where):

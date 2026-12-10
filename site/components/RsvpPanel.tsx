@@ -10,6 +10,7 @@ import type { FormField, FormSchema } from '@/lib/event-model';
  *   GET  /webinar-api/my-registration  → already registered? (CSRF header)
  *   POST /webinar-api/registrations    → submit (CSRF header, idempotency key)
  *   POST /webinar-api/reset            → "Not you?" (revokes this browser's capability)
+ *   POST /webinar-api/linkedin-handoff → back from Sign in with LinkedIn (#vc_linkedin=<ticket>)
  * Fields come from the event's canonical form schema; none are hard-coded.
  */
 
@@ -34,7 +35,59 @@ interface Calendar {
 interface Confirmation {
   thankYou: ThankYou;
   calendar: Calendar | null;
+  shareUrl?: string | null;
 }
+
+/** Sign in with LinkedIn, from /profile (docs/linkedin.md). */
+interface LinkedIn {
+  signInUrl: string;
+  signedIn: boolean;
+  askProfileUrl: boolean;
+}
+
+interface ProfileBody {
+  recognized?: boolean;
+  missingFields?: string[];
+  linkedin?: Partial<LinkedIn>;
+}
+
+function safeLinkedIn(v: Partial<LinkedIn> | undefined): LinkedIn | null {
+  if (!v || typeof v.signInUrl !== 'string') return null;
+  try {
+    const u = new URL(v.signInUrl);
+    if (u.protocol !== 'https:' || u.pathname !== '/linkedin/sign-in') return null;
+    return { signInUrl: u.href, signedIn: v.signedIn === true, askProfileUrl: v.askProfileUrl === true };
+  } catch {
+    return null;
+  }
+}
+
+/** The "Share on LinkedIn" link from a registration response (https, /linkedin/share/<slug>). */
+function safeShareUrl(body: unknown): string | null {
+  const share = body && typeof body === 'object' ? (body as { share?: { linkedinUrl?: unknown } }).share : undefined;
+  const raw = share && typeof share.linkedinUrl === 'string' ? share.linkedinUrl : '';
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' && /^\/linkedin\/share\/[A-Za-z0-9_-]+$/.test(u.pathname) ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Takes #vc_linkedin=<ticket> or #vc_linkedin_error=<reason> off the address bar (once). */
+function takeLinkedInFragment(): { ticket?: string; error?: string } | null {
+  const hash = window.location.hash.slice(1);
+  if (!hash) return null;
+  const params = new URLSearchParams(hash);
+  const ticket = params.get('vc_linkedin');
+  const error = params.get('vc_linkedin_error');
+  if (!ticket && !error) return null;
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  if (ticket && /^[A-Za-z0-9_-]{20,128}$/.test(ticket)) return { ticket };
+  return { error: error && /^[a-z_]{1,32}$/.test(error) ? error : 'failed' };
+}
+
+const LINKEDIN_URL_RE = /^(https?:\/\/)?([a-z]{2,3}\.|www\.)?linkedin\.com\/in\/[A-Za-z0-9_%-]{3,100}\/?([?#].*)?$/i;
 
 type Phase = 'loading' | 'form' | 'submitting' | 'done' | 'closed' | 'unavailable';
 
@@ -50,6 +103,7 @@ const MAX_LENGTHS: Record<string, number> = {
   company: 300,
   jobTitle: 300,
   companySize: 64,
+  linkedinUrl: 300,
 };
 const CUSTOM_MAX_LENGTH = 1000;
 /** Raw input bound for phone; the backend normalises to E.164 (at most 20 characters). */
@@ -144,8 +198,8 @@ function genericField(key: string): FormField {
   const label = bare.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ');
   return {
     key,
-    type: key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text',
-    label: label.charAt(0).toUpperCase() + label.slice(1),
+    type: key === 'email' ? 'email' : key === 'phone' ? 'tel' : key === 'linkedinUrl' ? 'url' : 'text',
+    label: key === 'linkedinUrl' ? 'LinkedIn profile URL' : label.charAt(0).toUpperCase() + label.slice(1),
     help: null,
     required: false,
     options: null,
@@ -185,6 +239,9 @@ export function RsvpPanel(props: {
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [status, setStatus] = useState('');
+  const [linkedin, setLinkedIn] = useState<LinkedIn | null>(null);
+  const [viaLinkedIn, setViaLinkedIn] = useState(false);
+  const linkedinReturn = useRef<{ ticket?: string; error?: string } | null | undefined>(undefined);
   const requestSeq = useRef(0);
   const alertRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLHeadingElement>(null);
@@ -193,7 +250,6 @@ export function RsvpPanel(props: {
     async (occId: string) => {
       const seq = ++requestSeq.current;
       setPhase('loading');
-      setFormError(null);
       setFieldErrors({});
       setStatus('Checking registration…');
       try {
@@ -207,9 +263,35 @@ export function RsvpPanel(props: {
           return;
         }
         if (!profileRes.ok) throw new Error('profile');
-        const profile = (await profileRes.json()) as { recognized?: boolean; missingFields?: string[] };
+        let profile = (await profileRes.json()) as ProfileBody;
+        // Back from Sign in with LinkedIn: redeem the one-time ticket (needs the CSRF cookie /profile set).
+        if (linkedinReturn.current === undefined) linkedinReturn.current = takeLinkedInFragment();
+        const back = linkedinReturn.current;
+        linkedinReturn.current = null;
+        let signedInNow = false;
+        if (back?.ticket) {
+          const handoff = await post('/webinar-api/linkedin-handoff', JSON.stringify({ schemaVersion: '1', ticket: back.ticket, occurrenceId: occId }));
+          if (seq !== requestSeq.current) return;
+          if (handoff.ok) {
+            profile = (await handoff.json()) as ProfileBody;
+            signedInNow = true;
+          } else {
+            setFormError('LinkedIn sign-in did not finish. You can fill in the form instead.');
+          }
+        } else if (back?.error && back.error !== 'cancelled') {
+          setFormError(
+            back.error === 'no_email'
+              ? 'Your LinkedIn account has no verified email address. Please fill in the form instead.'
+              : 'LinkedIn sign-in did not finish. You can fill in the form instead.',
+          );
+        }
+        const li = safeLinkedIn(profile.linkedin);
+        setLinkedIn(li);
+        setViaLinkedIn(signedInNow);
         const isKnown = profile.recognized === true;
-        const missing = Array.isArray(profile.missingFields) ? profile.missingFields : [];
+        const missing = Array.isArray(profile.missingFields) ? [...profile.missingFields] : [];
+        // Signed in with LinkedIn: also ask for the profile URL, which LinkedIn doesn't share.
+        if (isKnown && li?.askProfileUrl && !missing.includes('linkedinUrl')) missing.push('linkedinUrl');
 
         // Already registered in this browser? Non-critical: on failure, show the form.
         if (isKnown) {
@@ -280,6 +362,7 @@ export function RsvpPanel(props: {
       if (f.required && f.type !== 'checkbox' && !text) errors[f.key] = `Enter your ${f.label.toLowerCase()}.`;
       else if (f.type === 'email' && text && !EMAIL_RE.test(text)) errors[f.key] = 'Enter an email address like name@company.com.';
       else if (f.type === 'tel' && text && !/^[+()0-9\s.-]{6,40}$/.test(text)) errors[f.key] = 'Enter a phone number, including the country code.';
+      else if (f.key === 'linkedinUrl' && text && !LINKEDIN_URL_RE.test(text)) errors[f.key] = 'Enter your profile URL, like https://www.linkedin.com/in/your-name/.';
     }
     return errors;
   }
@@ -363,7 +446,7 @@ export function RsvpPanel(props: {
         storageSet(slot, null);
         const b = (body ?? {}) as { thankYou?: ThankYou; calendar?: Calendar };
         const thankYou: ThankYou = b.thankYou ?? { mode: 'message' };
-        setConfirmation({ thankYou, calendar: safeCalendar(b.calendar) });
+        setConfirmation({ thankYou, calendar: safeCalendar(b.calendar), shareUrl: safeShareUrl(body) });
         setRecognized(true);
         focusConfirmation.current = true;
         setPhase('done');
@@ -417,6 +500,7 @@ export function RsvpPanel(props: {
     setValues({});
     setSmsConsent(false);
     setConfirmation(null);
+    setFormError(null);
     void load(occurrenceId);
   }
 
@@ -499,11 +583,33 @@ export function RsvpPanel(props: {
             </div>
           )}
 
+          {linkedin && !linkedin.signedIn && (
+            <p style={{ margin: 0 }}>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  const u = new URL(linkedin.signInUrl);
+                  u.searchParams.set('return', `${window.location.origin}${window.location.pathname}${window.location.search}`);
+                  window.location.assign(u.href);
+                }}
+              >
+                Continue with LinkedIn
+              </button>
+              <span className="fine-print" style={{ display: 'block' }}>
+                Fills in your name and email from LinkedIn, so you only type what’s left.
+              </span>
+            </p>
+          )}
           {recognized && fields.length === 0 && (
-            <p style={{ margin: 0 }}>Welcome back. This browser already has your details, so one click is enough.</p>
+            <p style={{ margin: 0 }}>
+              {viaLinkedIn ? 'Signed in with LinkedIn. One click is enough.' : 'Welcome back. This browser already has your details, so one click is enough.'}
+            </p>
           )}
           {recognized && fields.length > 0 && (
-            <p style={{ margin: 0 }}>Welcome back. Just {fields.length === 1 ? 'one more detail' : 'a few more details'} for this event.</p>
+            <p style={{ margin: 0 }}>
+              {viaLinkedIn ? 'Signed in with LinkedIn.' : 'Welcome back.'} Just {fields.length === 1 ? 'one more detail' : 'a few more details'} for this event.
+            </p>
           )}
 
           {fields.map((f) => (
@@ -594,6 +700,14 @@ export function RsvpPanel(props: {
                 )}
               </ul>
             </div>
+          )}
+          {confirmation.shareUrl && (
+            <p style={{ margin: 0 }}>
+              <a className="button small secondary" href={confirmation.shareUrl} target="_blank" rel="noopener noreferrer">
+                Share on LinkedIn <span aria-hidden="true">↗</span>
+                <span className="visually-hidden"> (opens in a new tab)</span>
+              </a>
+            </p>
           )}
           {occurrences.length > 1 && (
             <p className="fine-print">
@@ -699,7 +813,7 @@ function Field({
       ) : (
         <input
           {...common}
-          type={field.type === 'email' ? 'email' : field.type === 'tel' ? 'tel' : 'text'}
+          type={field.type === 'email' ? 'email' : field.type === 'tel' ? 'tel' : field.type === 'url' ? 'url' : 'text'}
           inputMode={field.type === 'email' ? 'email' : field.type === 'tel' ? 'tel' : undefined}
           autoComplete={field.autocomplete ?? undefined}
           maxLength={maxLengthFor(field)}

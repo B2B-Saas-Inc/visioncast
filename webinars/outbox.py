@@ -90,6 +90,7 @@ PROFILE_FIELDS = {
     "company": "company",
     "jobTitle": "job_title",
     "companySize": "company_size",
+    "linkedinUrl": "linkedin_url",
 }
 
 CONSENT_PURPOSES = [p for p, _ in ConsentRecord.Purpose.choices]

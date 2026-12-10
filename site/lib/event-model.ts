@@ -59,7 +59,7 @@ export interface EventPage {
 
 export interface FormField {
   key: string;
-  type: 'email' | 'tel' | 'text' | 'textarea' | 'select' | 'checkbox';
+  type: 'email' | 'tel' | 'url' | 'text' | 'textarea' | 'select' | 'checkbox';
   label: string;
   help: string | null;
   required: boolean;
@@ -77,7 +77,7 @@ export interface FormSchema {
 
 const SLUG_RE = /^[A-Za-z0-9_-]{1,200}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FIELD_TYPES = new Set(['email', 'tel', 'text', 'textarea', 'select', 'checkbox']);
+const FIELD_TYPES = new Set(['email', 'tel', 'url', 'text', 'textarea', 'select', 'checkbox']);
 
 function str(value: unknown, max = 20000): string {
   return typeof value === 'string' ? value.slice(0, max) : '';

@@ -1,0 +1,20 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>{% block title %}{{ title }}{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'waiting_room/room.css' %}">
+  {% if brand.css %}<link rel="stylesheet" href="{{ brand.css }}">{% endif %}
+</head>
+<body>
+<main class="room" id="main">
+  {% if brand.custom_logo %}<p class="room-logo"><img src="{{ brand.logo }}" alt="{{ brand.name }}" height="40"></p>{% endif %}
+  <div class="room-card">
+    {% block content %}{% endblock %}
+  </div>
+</main>
+</body>
+</html>

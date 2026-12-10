@@ -51,6 +51,7 @@ from webinars.scheduling import cancel_occurrence, publish_recording, record_att
 from webinars.services import FormErrors
 from webinars.studio.access import can, forbidden, no_store, render, studio_view
 from webinars.studio.forms_content import TopicForm
+from webinars.studio.views_linkedin import session_panel
 
 COMMON_TIMEZONES = [
     "America/Los_Angeles",
@@ -813,6 +814,7 @@ def _render_session(request, occ, *, values=None, errors=None, status=200):
             "can_view_registrations": can(user, "webinars.view_registration"),
             "can_delete": can(user, "webinars.delete_occurrence"),
             "delete_problem": services.occurrence_delete_problem(occ),
+            "linkedin": session_panel(occ, user),
         },
         status=status,
     )

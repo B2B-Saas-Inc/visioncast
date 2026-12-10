@@ -549,6 +549,37 @@ def build_spec():
                        "502": _json({"type": "object"}, "Upstream 5xx (including payments_unavailable) is reported as bad_gateway"),
                        **_errors(400, 403, 409, 410)})},
         "/webinar-api/reset": {"post": _op("Same-origin reset", "Same-origin proxy", security=[], responses={"200": _json(_ref("ResetResponse")), **_errors(403)})},
+        "/api/v1/linkedin-handoff": {"post": _op("Redeem a Sign in with LinkedIn ticket (proxy key)", "Registration", security=KEY,
+            body=_ref("LinkedInHandoffRequest"),
+            description="Scope: proxy. Redeems the single-use ticket the LinkedIn sign-in put in the form page's URL "
+                        "fragment (#vc_linkedin=...), binds this browser to the person (Set-Cookie) and answers like "
+                        "/api/v1/profile: missing field keys only, never values. See docs/linkedin.md.",
+            responses={"200": _json(_ref("ProfileStatus")), **_errors(400, 401, 403, 404, 429)})},
+        "/webinar-api/linkedin-handoff": {"post": _op("Same-origin Sign in with LinkedIn ticket", "Same-origin proxy", security=[],
+            body=_ref("LinkedInHandoffRequest"),
+            description="Same as /api/v1/linkedin-handoff. Requires Origin, JSON content type and X-Webinar-Request: 1 or the "
+                        "X-Webinar-CSRF double-submit header.",
+            responses={"200": _json(_ref("ProfileStatus")), **_errors(400, 403, 404, 429)})},
+        "/linkedin/sign-in": {"get": _op("Start Sign in with LinkedIn (browser)", "LinkedIn", security=[],
+            params=[_q("occurrenceId", {"type": "string", "format": "uuid"}, required=True),
+                    _q("return", {"type": "string", "format": "uri"}, "The form page (https, host on THANK_YOU_REDIRECT_HOSTS).", required=True)],
+            description="Redirects to LinkedIn (OpenID Connect: openid profile email). LinkedIn returns to /linkedin/callback, which "
+                        "redirects to the return page with #vc_linkedin=<ticket> or #vc_linkedin_error=<reason>. Off unless "
+                        "switched on in the studio (Connect > LinkedIn).",
+            responses={"302": {"description": "To LinkedIn"}, "400": {"description": "Return page not allowed"},
+                       "404": {"description": "Off, or unknown session"}})},
+        "/linkedin/share/{slug}": {"parameters": [_path_param("slug")],
+            "get": _op("Share an event on LinkedIn (browser)", "LinkedIn", security=[],
+                description="With Share on LinkedIn on: a page to edit the post, then LinkedIn approval, and it's posted from the "
+                            "member's account (w_member_social). Otherwise redirects to LinkedIn's share dialog. Shares the event's "
+                            "share page, else its public page.",
+                responses={"200": {"description": "HTML"}, "302": {"description": "To LinkedIn's share dialog"}, "404": {"description": "Unknown event"}}),
+            "post": _op("Continue to LinkedIn with the edited post (browser)", "LinkedIn", security=[],
+                responses={"302": {"description": "To LinkedIn"}, "400": {"description": "Empty post"}})},
+        "/linkedin/callback": {"get": _op("LinkedIn OAuth redirect URL", "LinkedIn", security=[],
+            description="The one redirect URL to register on the LinkedIn app (Auth tab). Handles sign-in, share and the studio's "
+                        "company page connection; state is checked against a signed, short-lived cookie.",
+            responses={"302": {"description": "Back to the form, the share result or the studio"}, "400": {"description": "Expired or forged state"}})},
         "/api/v1/my-registration": {"get": _op("Registration status for this browser (proxy key)", "Registration", security=KEY,
             params=OCCURRENCE_QUERY, description="Scope: proxy (the proxy forwards the capability cookie). " + MY_REGISTRATION_NOTE,
             responses={"200": _json(_ref("MyRegistration")), **_errors(400, 401, 403, 404, 405)})},
@@ -731,7 +762,9 @@ def build_spec():
             "status": {"type": "string", "examples": ["registered"]}, "occurrenceId": {"type": "string", "format": "uuid"},
             "thankYou": {"type": "object", "required": ["mode"], "properties": {"mode": {"type": "string", "enum": ["message", "redirect"]},
                          "message": s, "redirectUrl": {"type": "string", "format": "uri"}}},
-            "calendar": _ref("RegistrationCalendar")}},
+            "calendar": _ref("RegistrationCalendar"),
+            "share": {"type": "object", "description": "Present when Share on LinkedIn is on (docs/linkedin.md).",
+                      "properties": {"linkedinUrl": {"type": "string", "format": "uri"}}}}},
         "RegistrationCalendar": {"type": "object", "properties": {"title": s, "startsAt": {"type": "string", "format": "date-time"},
             "endsAt": {"type": "string", "format": "date-time"}, "timezone": s,
             "icsUrl": {"type": "string", "description": "Relative. /api/v1/occurrences/{id}/calendar.ics on key routes; "
@@ -749,8 +782,15 @@ def build_spec():
             "example": {"occurrenceId": "3f1c2a9e-7b4d-4c1e-9a55-0d2b6f8e1a10", "recognized": False, "registered": False, "status": None}},
         "ProfileStatus": {"type": "object", "required": ["recognized", "missingFields", "formVersion"], "properties": {
             "recognized": {"type": "boolean"}, "missingFields": {"type": "array", "items": s, "description": "Keys only; never values."},
-            "formVersion": s}, "example": {"recognized": True, "missingFields": ["company"], "formVersion": "f1"}},
+            "formVersion": s,
+            "linkedin": {"type": "object", "description": "Present when Sign in with LinkedIn is on (docs/linkedin.md).", "properties": {
+                "signInUrl": {"type": "string", "format": "uri", "description": "Add &return=<this page> and navigate."},
+                "signedIn": {"type": "boolean", "description": "This browser's person signed in with LinkedIn."},
+                "askProfileUrl": {"type": "boolean", "description": "Ask for linkedinUrl: signed in with LinkedIn, none stored yet."}}}},
+            "example": {"recognized": True, "missingFields": ["company"], "formVersion": "f1"}},
         "ResetResponse": {"type": "object", "properties": {"reset": {"const": True}}},
+        "LinkedInHandoffRequest": {"type": "object", "required": ["schemaVersion", "ticket", "occurrenceId"], "properties": {
+            "schemaVersion": {"const": "1"}, "ticket": s, "occurrenceId": {"type": "string", "format": "uuid"}}},
         # Input schemas come from the same builders the management API and MCP use.
         "EventInput": management.event_input_schema(create=True),
         "EventUpdate": management.event_input_schema(),
@@ -838,7 +878,7 @@ def build_spec():
         "servers": [{"url": "/"}],
         "security": KEY,
         "tags": [{"name": t} for t in ("Public", "Registration", "Same-origin proxy", mg, "Management (publication)", "Management (attendance_write)",
-                                       TICKETS_TAG, HOSTING_TAG, "Tickets", "Waiting room", "Sponsors", "MCP", "Operations")],
+                                       TICKETS_TAG, HOSTING_TAG, "Tickets", "Waiting room", "Sponsors", "LinkedIn", "MCP", "Operations")],
         "paths": paths,
         "components": {"securitySchemes": {"apiKey": {"type": "http", "scheme": "bearer", "description": "wbk_<prefix>_<secret>; also X-Api-Key header. "
                                                       "The same-origin proxy endpoints instead authenticate the first-party proxy with X-Webinar-Proxy-Key."}},

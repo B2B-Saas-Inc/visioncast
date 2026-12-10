@@ -18,6 +18,8 @@ const ROUTES = Object.freeze({
   '/webinar-api/profile': Object.freeze({ method: 'GET', upstream: '/api/v1/profile' }),
   '/webinar-api/registrations': Object.freeze({ method: 'POST', upstream: '/api/v1/registrations' }),
   '/webinar-api/reset': Object.freeze({ method: 'POST', upstream: '/api/v1/reset' }),
+  // Sign in with LinkedIn: redeems the single-use ticket from the page's URL fragment (docs/linkedin.md).
+  '/webinar-api/linkedin-handoff': Object.freeze({ method: 'POST', upstream: '/api/v1/linkedin-handoff' }),
   // Registration status for this browser's capability; occurrence UUID only, CSRF token required.
   '/webinar-api/my-registration': Object.freeze({ method: 'GET', upstream: '/api/v1/my-registration', kind: 'myRegistration' }),
   // Public ICS download; the occurrence UUID is the only input and is pattern-checked.
@@ -245,13 +247,29 @@ function clientIp(req, config) {
 
 /** Defence in depth: only the documented profile fields ever reach the browser. */
 function projectProfile(body) {
-  return {
+  const out = {
     recognized: body.recognized === true,
     missingFields: Array.isArray(body.missingFields)
       ? body.missingFields.filter((f) => typeof f === 'string' && f.length <= 128)
       : [],
     formVersion: typeof body.formVersion === 'string' ? body.formVersion : '',
   };
+  const linkedin = projectLinkedIn(body.linkedin);
+  if (linkedin) out.linkedin = linkedin;
+  return out;
+}
+
+/** Sign in with LinkedIn block: only an https /linkedin/sign-in link and two flags pass. */
+function projectLinkedIn(value) {
+  if (!isPlainObject(value) || typeof value.signInUrl !== 'string' || value.signInUrl.length > 2048) return null;
+  let url;
+  try {
+    url = new URL(value.signInUrl);
+  } catch (e) {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.pathname !== '/linkedin/sign-in' || url.username || url.password) return null;
+  return { signInUrl: url.toString(), signedIn: value.signedIn === true, askProfileUrl: value.askProfileUrl === true };
 }
 
 /**
@@ -535,7 +553,7 @@ async function route(req, res, config) {
   }
   if (upstream.status >= 400) {
     payload = projectError(payload);
-  } else if (spec.upstream === '/api/v1/profile') {
+  } else if (spec.upstream === '/api/v1/profile' || spec.upstream === '/api/v1/linkedin-handoff') {
     if (!payload || typeof payload !== 'object') throw new HttpError(502, 'bad_gateway');
     payload = projectProfile(payload);
   } else if (spec.upstream === '/api/v1/registrations') {

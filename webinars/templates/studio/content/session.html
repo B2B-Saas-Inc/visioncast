@@ -108,6 +108,51 @@
         {% elif occ.recording_url %}<p class="small">{{ occ.recording_url }}</p>{% else %}<p class="help">No recording yet.</p>{% endif %}
       </div>
     </section>
+
+    {% if linkedin %}
+    <section class="panel" aria-labelledby="linkedin-title">
+      <div class="panel-head"><h2 id="linkedin-title">LinkedIn event</h2>{% if linkedin.link.removed %}<span class="badge badge-plain">Removed</span>{% elif linkedin.link.event_id %}<span class="badge badge-success">On LinkedIn</span>{% elif linkedin.link.enabled %}<span class="badge badge-warn">Not synced yet</span>{% endif %}</div>
+      <div class="panel-body stack-sm">
+        {% if not linkedin.ready %}<p class="callout callout-warn small" role="note">LinkedIn isn't connected yet. An Administrator finishes the setup under Connect &rsaquo; LinkedIn.</p>{% endif %}
+        {% with link=linkedin.link %}
+        {% if link and link.enabled %}
+          {% if link.event_id %}<p class="small"><a href="{{ link.event_url }}" rel="noopener" target="_blank">Open the event on LinkedIn</a>{% if link.synced_at %} · synced {{ link.synced_at|date:"j M Y, H:i" }} UTC{% endif %}</p>{% endif %}
+          {% if linkedin.leads %}<p class="small">LinkedIn RSVPs: {{ linkedin.leads.imported|default:0 }} imported, {{ linkedin.leads.matched|default:0 }} already registered, {{ linkedin.leads.needs_review|default:0 }} to review.</p>{% endif %}
+          {% if link.busy %}<p class="callout callout-warn small" role="note">A sync was interrupted{% if link.last_error %} ({{ link.last_error }}){% endif %}. Check the company page so nothing is posted twice, then unlock it.</p>
+          {% elif link.last_error %}<p class="small muted">Last error: {{ link.last_error }}</p>{% endif %}
+          {% if linkedin.can_manage %}
+          <form method="post" action="{% url 'studio:session-linkedin' occ.pk %}" class="cluster">
+            {% csrf_token %}
+            {% if link.busy %}<button class="btn btn-ghost btn-sm" type="submit" name="action" value="unlock">Unlock</button>
+            {% elif not cancelled and not link.removed %}<button class="btn btn-teal btn-sm" type="submit" name="action" value="sync">Sync now</button>{% endif %}
+            <button class="btn btn-ghost btn-sm" type="submit" name="action" value="disable">Stop syncing</button>
+          </form>
+          {% if cancelled and link.post_urn and not link.removed %}
+          <form method="post" action="{% url 'studio:session-linkedin' occ.pk %}" class="stack-sm">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="remove">
+            <div class="field">
+              <label class="label" for="li-confirm">Type the LinkedIn event ID <code>{{ link.event_id }}</code> to delete its post</label>
+              <input class="input" id="li-confirm" name="confirm" autocomplete="off" spellcheck="false">
+              <p class="help">LinkedIn removes an event by deleting its post. Tell people who registered on LinkedIn first.</p>
+            </div>
+            <button class="btn btn-danger btn-sm" type="submit">Remove from LinkedIn</button>
+          </form>
+          {% endif %}
+          {% endif %}
+        {% else %}
+          <p class="help">Publish this session as an online event on your company page, linking to its event page. Changes sync until the session starts.</p>
+          {% if linkedin.can_manage and not cancelled %}
+          <form method="post" action="{% url 'studio:session-linkedin' occ.pk %}">
+            {% csrf_token %}
+            <button class="btn btn-teal btn-sm" type="submit" name="action" value="enable"{% if not linkedin.ready %} disabled{% endif %}>Publish on LinkedIn</button>
+          </form>
+          {% endif %}
+        {% endif %}
+        {% endwith %}
+      </div>
+    </section>
+    {% endif %}
   </div>
 
   <aside class="stack">

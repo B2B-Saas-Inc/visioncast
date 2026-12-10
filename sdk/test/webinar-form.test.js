@@ -547,3 +547,36 @@ test('verification_required redirects to the email check and never confirms or c
     globalThis.location = prev;
   }
 });
+
+
+test('linkedin: sign-in link adds this page (without fragment) as return; only https /linkedin/sign-in', () => {
+  const url = i.linkedinSignInUrl('https://api.example.com/linkedin/sign-in?occurrenceId=abc', 'https://www.example.com/events/x?y=1#vc_linkedin=t');
+  const u = new URL(url);
+  assert.equal(u.origin + u.pathname, 'https://api.example.com/linkedin/sign-in');
+  assert.equal(u.searchParams.get('occurrenceId'), 'abc');
+  assert.equal(u.searchParams.get('return'), 'https://www.example.com/events/x?y=1');
+  for (const bad of ['http://api.example.com/linkedin/sign-in', 'https://api.example.com/other', 'javascript:alert(1)', '', null]) {
+    assert.equal(i.linkedinSignInUrl(bad, 'https://www.example.com/'), null, String(bad));
+  }
+});
+
+test('linkedin: share link only https /linkedin/share/<slug>', () => {
+  assert.equal(i.linkedinShareUrl('https://api.example.com/linkedin/share/my-event'), 'https://api.example.com/linkedin/share/my-event');
+  for (const bad of ['http://api.example.com/linkedin/share/x', 'https://api.example.com/linkedin/share/../x', 'https://evil.example/', 'javascript:x']) {
+    assert.equal(i.linkedinShareUrl(bad), null, bad);
+  }
+});
+
+test('linkedin: fragment parsing', () => {
+  assert.deepEqual(i.readLinkedInFragment('#vc_linkedin=' + 'a'.repeat(43)), { ticket: 'a'.repeat(43) });
+  assert.deepEqual(i.readLinkedInFragment('#vc_linkedin_error=cancelled'), { error: 'cancelled' });
+  assert.equal(i.readLinkedInFragment('#vc_linkedin=short'), null);
+  assert.equal(i.readLinkedInFragment('#vc_linkedin=<script>' + 'a'.repeat(30)), null);
+  assert.equal(i.readLinkedInFragment(''), null);
+  assert.equal(i.readLinkedInFragment('#other=1'), null);
+});
+
+test('linkedin: linkedinUrl is a canonical field with snake_case aliases', () => {
+  assert.ok(i.CANONICAL_FIELDS.includes('linkedinUrl'));
+  assert.equal(i.ALIASES.linkedin_url, 'linkedinUrl');
+});

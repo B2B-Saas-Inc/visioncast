@@ -138,6 +138,7 @@ def nav_items(request):
                     (("Hosting providers", "studio:hosting-accounts", "plug", "/studio/hosting"),
                      user.is_superuser or user.groups.filter(name=ADMINISTRATOR).exists()),
                     (("Payments", "studio:payments", "key", "/studio/payments"), user.is_superuser),
+                    (("LinkedIn", "studio:linkedin", "plug", "/studio/linkedin"), is_hosting_admin(user)),
                 )
                 if ok
             ],

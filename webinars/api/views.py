@@ -336,10 +336,67 @@ def _profile(request):
     cap = identity.resolve_capability(request)
     person = cap.person if cap is not None else None
     # Only missing keys are disclosed — never values.
-    return _json(
-        {"recognized": person is not None, "missingFields": identity.missing_fields(person, form), "formVersion": form.version},
-        no_store=True,
-    )
+    body = {"recognized": person is not None, "missingFields": identity.missing_fields(person, form), "formVersion": form.version}
+    linkedin_block = _linkedin_block(occ, person)
+    if linkedin_block:
+        body["linkedin"] = linkedin_block
+    return _json(body, no_store=True)
+
+
+def _linkedin_block(occ, person):
+    """Sign in with LinkedIn for the form (docs/linkedin.md): where to start it and whether to ask
+    for the profile URL (people who signed in with LinkedIn and haven't given it yet)."""
+    from urllib.parse import urlencode
+
+    from webinars import linkedin
+
+    if not linkedin.sign_in_enabled():
+        return None
+    signed_in = person is not None and hasattr(person, "linkedin_identity")
+    return {
+        "signInUrl": f"{_base_url()}/linkedin/sign-in?{urlencode({'occurrenceId': str(occ.pk)})}",
+        "signedIn": signed_in,
+        "askProfileUrl": signed_in and not person.linkedin_url,
+    }
+
+
+def _linkedin_handoff(request, api_key):
+    """Redeem a single-use LinkedIn sign-in ticket: bind this browser to the person and answer
+    like ``/profile`` (missing field keys only, never values)."""
+    from webinars import linkedin
+
+    payload, error = _read_json(request)
+    if error is not None:
+        return error
+    ticket, occ_id = payload.get("ticket"), payload.get("occurrenceId")
+    try:
+        uuid.UUID(str(occ_id))
+    except ValueError:
+        return _err(400, "validation_error", "Invalid request.", {"occurrenceId": "Must be a UUID."})
+    occ = linkedin.sso_occurrence(occ_id)
+    if occ is None:
+        return _err(404, "not_found", "Occurrence not found.")
+    if not linkedin.sign_in_enabled():
+        return _err(404, "not_found", "Sign in with LinkedIn is off.")
+    if not ratelimit.hit_key("linkedin_handoff", ratelimit.client_ip(request), limit=30, window=600):
+        return _err(429, "rate_limited", "Too many requests.")
+    person = linkedin.redeem(ticket)
+    if person is None:
+        return _err(400, "invalid_ticket", "The LinkedIn sign-in expired. Try again.")
+    cap = identity.resolve_capability(request)
+    token = None
+    if cap is None or cap.person_id != person.pk:
+        if cap is not None:
+            identity.revoke_capability(cap, "linkedin_switch")
+        token = identity.issue_capability(person)
+    audit("linkedin.signed_in", api_key=api_key, obj=person)
+    form = occ.event.form_version
+    body = {"recognized": True, "missingFields": identity.missing_fields(person, form), "formVersion": form.version,
+            "linkedin": _linkedin_block(occ, person)}
+    response = _json(body, no_store=True)
+    if token:
+        identity.set_capability_cookie(response, token)
+    return response
 
 
 def _direct_ics_url(body):
@@ -474,6 +531,26 @@ def api_registrations(request):
     if error is not None:
         return error
     return _registration(request, key, trusted=has_scope(key, ApiKey.Scope.TRUSTED))
+
+
+@csrf_exempt
+def api_linkedin_handoff(request):
+    if request.method != "POST":
+        return _method_not_allowed(["POST"])
+    key, error = _require_key(request, (ApiKey.Scope.PROXY,))
+    if error is not None:
+        return error
+    return _linkedin_handoff(request, key)
+
+
+@csrf_exempt
+def direct_linkedin_handoff(request):
+    if request.method != "POST":
+        return _method_not_allowed(["POST"])
+    error = _check_same_origin(request, post=True)
+    if error is not None:
+        return error
+    return _linkedin_handoff(request, None)
 
 
 @csrf_exempt

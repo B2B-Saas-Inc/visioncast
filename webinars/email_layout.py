@@ -128,6 +128,17 @@ def _button_row(buttons):
     return f'<tr><td style="padding:0">{cells}</td></tr>'
 
 
+def _side_by_side(buttons):
+    """Buttons next to each other inside a cell (wrapping on narrow screens); one button as is."""
+    if len(buttons) == 1:
+        return buttons[0]
+    return "".join(
+        '<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0" '
+        'style="margin:0 10px 10px 0"><tr><td>' + b + "</td></tr></table>"
+        for b in buttons
+    )
+
+
 def _row(inner, padding="0 0 24px 0"):
     return f'<tr><td style="padding:{padding}">{inner}</td></tr>'
 
@@ -204,10 +215,16 @@ def _share(share, colours):
     if share.get("message"):
         message = (f'<p class="vc-ink" style="margin:0 0 14px 0;font:600 16px/22px {FONT};color:{INK}">'
                    f'{_e(share["message"])}</p>')
+    buttons = []
+    if share.get("url"):
+        buttons.append(button(share["url"], share["label"], "share", colours))
+    if share.get("linkedin"):
+        # Secondary when the event's own share page is the main ask.
+        buttons.append(button(share["linkedin"], "Share on LinkedIn", "share", colours, primary=not share.get("url")))
     panel = (
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="vc-panel" '
         f'bgcolor="{colours["tint"]}" style="background-color:{colours["tint"]};border-radius:12px">'
-        f'<tr><td style="padding:20px 22px">{message}{button(share["url"], share["label"], "share", colours)}</td></tr></table>'
+        f'<tr><td style="padding:20px 22px">{message}{_side_by_side(buttons)}</td></tr></table>'
     )
     return _row(panel, "4px 0 28px 0")
 

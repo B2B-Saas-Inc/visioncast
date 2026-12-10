@@ -587,7 +587,7 @@ def request_json_bounded(
 # to the adapter, which treats it as failure, so credentials never follow a Location)
 # and runs under the same hard total deadline in a spawned child.
 
-VENDOR_METHODS = frozenset({"GET", "POST", "PUT", "PATCH"})
+VENDOR_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 
 
 class TransportUnavailable(UnsafeDestination):
@@ -627,7 +627,7 @@ def vendor_request_bounded(
     max_response_bytes=MAX_NATIVE_RESPONSE_BYTES,
     _target=None,
 ):
-    """Bounded GET/POST/PUT/PATCH to a pinned vendor host.
+    """Bounded GET/POST/PUT/PATCH/DELETE to a pinned vendor host.
 
     Returns ``(status, raw_body, retry_after_seconds, truncated)`` like
     ``request_json_bounded``. ``allowed_hosts`` is mandatory and must be non-empty; the
@@ -643,7 +643,7 @@ def vendor_request_bounded(
     host, port, path = _validated_target(url, pinned_hosts=allowed_hosts or ())
     if host not in {_normalize_host(h) for h in allowed_hosts}:
         raise UnsafeDestination("Host is not an allowed vendor host")
-    if method == "GET":
+    if method in ("GET", "DELETE"):
         body = b""
     elif isinstance(body, str):
         body = body.encode("utf-8")

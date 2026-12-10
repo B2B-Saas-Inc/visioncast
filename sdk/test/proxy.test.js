@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const {
-  loadConfig, createProxyServer, rewriteSetCookie, parseCookies, projectMyRegistration, webCalendarLink, CALENDAR_WEB_LINKS,
+  loadConfig, createProxyServer, rewriteSetCookie, parseCookies, projectMyRegistration, projectProfile, webCalendarLink, CALENDAR_WEB_LINKS,
 } = require('../proxy/server.js');
 
 const KEY = 'k'.repeat(40);
@@ -82,6 +82,12 @@ const okBackend = (rec, res) => {
         'tracking=1; Path=/',
       ],
     });
+  }
+  if (rec.url === '/api/v1/linkedin-handoff') {
+    return json(res, 200, {
+      recognized: true, missingFields: ['company'], formVersion: 'v1', email: 'leak@example.com',
+      linkedin: { signInUrl: 'https://webinars.example.com/linkedin/sign-in?occurrenceId=occ_1', signedIn: true, askProfileUrl: true, sub: 'leak' },
+    }, { 'set-cookie': 'webinar_session=fromlinkedin; Path=/; Max-Age=3600' });
   }
   if (rec.url === '/api/v1/reset') {
     return json(res, 200, { status: 'reset' }, { 'set-cookie': 'webinar_session=; Max-Age=0; Path=/' });
@@ -484,4 +490,30 @@ test('cookie helpers', () => {
   assert.equal(parsed.get('a'), '1');
   assert.equal(parsed.get('b'), 'x=y');
   assert.equal(parsed.has('bad name'), false);
+});
+
+
+test('POST linkedin-handoff: CSRF-checked, forwards the ticket, projects like profile and rewrites the session cookie', async (t) => {
+  const { port, seen } = await setup(t, okBackend);
+  const body = JSON.stringify({ schemaVersion: '1', ticket: 't'.repeat(43), occurrenceId: 'occ_1' });
+  const denied = await request(port, { method: 'POST', path: '/webinar-api/linkedin-handoff', headers: postHeaders({ 'x-webinar-csrf': 'B'.repeat(43) }), body });
+  assert.equal(denied.status, 403);
+  const r = await request(port, { method: 'POST', path: '/webinar-api/linkedin-handoff', headers: postHeaders(), body });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, {
+    recognized: true, missingFields: ['company'], formVersion: 'v1',
+    linkedin: { signInUrl: 'https://webinars.example.com/linkedin/sign-in?occurrenceId=occ_1', signedIn: true, askProfileUrl: true },
+  });
+  assert.equal(seen.at(-1).url, '/api/v1/linkedin-handoff');
+  assert.deepEqual(JSON.parse(seen.at(-1).body), JSON.parse(body));
+  assert.match([].concat(r.headers['set-cookie'])[0], /^webinar_session=fromlinkedin; Path=\/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax$/);
+});
+
+test('projectProfile: only an https /linkedin/sign-in link passes', () => {
+  const base = { recognized: false, missingFields: [], formVersion: 'v1' };
+  for (const signInUrl of ['http://x.example/linkedin/sign-in', 'https://x.example/evil', 'javascript:alert(1)', 'https://u:p@x.example/linkedin/sign-in', 42]) {
+    assert.deepEqual(projectProfile({ ...base, linkedin: { signInUrl } }), base, String(signInUrl));
+  }
+  assert.deepEqual(projectProfile({ ...base, linkedin: { signInUrl: 'https://x.example/linkedin/sign-in?occurrenceId=1', signedIn: 'yes' } }),
+    { ...base, linkedin: { signInUrl: 'https://x.example/linkedin/sign-in?occurrenceId=1', signedIn: false, askProfileUrl: false } });
 });
