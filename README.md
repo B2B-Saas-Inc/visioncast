@@ -83,7 +83,7 @@ flowchart LR
 
 ### For marketing ops
 
-* **18 native integrations** (tested against mocked vendor APIs; not yet live-verified): PostHog, HubSpot, Salesforce, Customer.io, Attio, Segment, Google Analytics 4, Amplitude, Mixpanel, RudderStack, Brevo, Pipedrive, ActiveCampaign, Mailchimp, beehiiv, Resend, Amazon SES and Dub (RSVPs as Dub leads, paid tickets as sales). You add the API key once in the studio; VisionCast only ever sends it to that vendor's own host. [docs/native-integrations.md](docs/native-integrations.md)
+* **19 native integrations** (tested against mocked vendor APIs; not yet live-verified): PostHog, HubSpot, Salesforce, Customer.io, Attio, Segment, Google Analytics 4, Amplitude, Mixpanel, RudderStack, Brevo, Pipedrive, ActiveCampaign, Mailchimp, beehiiv, Resend, Amazon SES, Dub (RSVPs as Dub leads, paid tickets as sales) and PostHog SMS reminders (VisionCast schedules the text, a PostHog workflow sends it). You add the API key once in the studio; VisionCast only ever sends it to that vendor's own host. [docs/native-integrations.md](docs/native-integrations.md)
 * **Identity that doesn't create duplicates.** PostHog, Amplitude and Mixpanel identify people by verified email, and VisionCast merges in the anonymous visitor ID your website already tracked.
 * **Consent and attribution.** Analytics, advertising and SMS consent travel with every registration and gate every integration. UTMs, click IDs and first-party cookies are captured only with the matching consent, with separate first-touch and registration-touch records.
 * **Luma sync** (optional, off by default). Gives each allowlisted session its own Luma event and swaps guests both ways, run by the `sync_luma` command. [docs/luma.md](docs/luma.md)
@@ -146,12 +146,12 @@ Add sample events with `docker compose run --rm web manage seed_public_demo`. Th
 
 ### Use the published image
 
-Every `v<VERSION>` tag builds linux/amd64 and linux/arm64 images with an SBOM and provenance: the studio, and the live service, captions and slides images. The current release is **`0.4.30-pre`**; its digests are on the tag's release run in GitHub Actions. The packages are private for now, so pulling needs a GitHub token with `read:packages`.
+Every `v<VERSION>` tag builds linux/amd64 and linux/arm64 images with an SBOM and provenance: the studio, and the live service, captions and slides images. The current release is **`0.4.31-pre`**; its digests are on the tag's release run in GitHub Actions. The packages are private for now, so pulling needs a GitHub token with `read:packages`.
 
 ```sh
-docker pull ghcr.io/b2b-saas-inc/visioncast:0.4.30-pre
-# in .env:  WEBINAR_IMAGE=ghcr.io/b2b-saas-inc/visioncast:0.4.30-pre  and  WEBINAR_PULL_POLICY=never
-deploy/upgrade.sh --image ghcr.io/b2b-saas-inc/visioncast:0.4.30-pre   # first run: docker compose run --rm migrate && docker compose up -d
+docker pull ghcr.io/b2b-saas-inc/visioncast:0.4.31-pre
+# in .env:  WEBINAR_IMAGE=ghcr.io/b2b-saas-inc/visioncast:0.4.31-pre  and  WEBINAR_PULL_POLICY=never
+deploy/upgrade.sh --image ghcr.io/b2b-saas-inc/visioncast:0.4.31-pre   # first run: docker compose run --rm migrate && docker compose up -d
 ```
 
 ## Deploy to production
@@ -160,8 +160,8 @@ On any provider, the simplest route is [`deploy/quickstart/install.sh`](deploy/q
 
 ```sh
 deploy/production/provision.sh --apply                      # creates the droplet (dry run without --apply)
-deploy/production/package-release.sh v0.4.30-pre             # source tarball from a tag
-deploy/production/update.sh --host <ip> --tarball dist/visioncast-0.4.30-pre.tar --upload-only
+deploy/production/package-release.sh v0.4.31-pre             # source tarball from a tag
+deploy/production/update.sh --host <ip> --tarball dist/visioncast-0.4.31-pre.tar --upload-only
 # on the droplet: bootstrap.sh (see deploy/production/README.md)
 deploy/production/verify.sh --domain events.example.com --expect-access
 ```

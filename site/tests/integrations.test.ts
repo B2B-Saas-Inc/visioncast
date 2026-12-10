@@ -58,7 +58,7 @@ const byId = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i]));
 test('only mock-tested outbound, hosting and automation-preset integrations are marked built', () => {
   assert.deepEqual(idsWith('built'), [
     'activecampaign', 'amplitude', 'attio', 'beehiiv', 'brevo', 'customerio', 'dub', 'ga4', 'hubspot', 'livekit', 'mailchimp', 'make', 'mixpanel',
-    'n8n', 'pipedrive', 'posthog', 'resend', 'rudderstack', 'salesforce', 'segment', 'sequel', 'ses', 'wistia', 'zapier', 'zoom',
+    'n8n', 'pipedrive', 'posthog', 'posthog_sms', 'resend', 'rudderstack', 'salesforce', 'segment', 'sequel', 'ses', 'wistia', 'zapier', 'zoom',
   ]);
 });
 
@@ -66,11 +66,11 @@ test('only mock-tested outbound, hosting and automation-preset integrations are 
 // webinars/native_providers/ (generic webhook excluded), in registration order.
 const NATIVE_PROVIDERS = [
   'posthog', 'hubspot', 'customerio', 'attio', 'segment', 'amplitude', 'ga4', 'mixpanel', 'rudderstack', 'brevo',
-  'activecampaign', 'mailchimp', 'salesforce', 'pipedrive', 'beehiiv', 'resend', 'ses', 'dub',
+  'activecampaign', 'mailchimp', 'salesforce', 'pipedrive', 'beehiiv', 'resend', 'ses', 'dub', 'posthog_sms',
 ];
 
 test('every native adapter in the back-end registry is listed as built, never live', () => {
-  assert.equal(NATIVE_PROVIDERS.length, 18);
+  assert.equal(NATIVE_PROVIDERS.length, 19);
   for (const id of NATIVE_PROVIDERS) {
     const item = byId[id];
     assert.ok(item, id);

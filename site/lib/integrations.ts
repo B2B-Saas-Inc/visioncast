@@ -363,6 +363,19 @@ export const INTEGRATIONS: Integration[] = [
       'Needs a Dub plan with conversion tracking; the request shapes are unverified against a real workspace.',
     ],
   },
+  {
+    id: 'posthog_sms',
+    name: 'PostHog SMS reminders',
+    category: 'analytics',
+    status: 'built',
+    summary: 'Text registrants a reminder before the session through a PostHog workflow and your own Twilio account.',
+    details: [
+      'VisionCast sends a sms_reminder_due event to PostHog at each reminder time; your PostHog workflow sends the text.',
+      'Only registrants who ticked the SMS consent box and gave a phone number are texted, and a withdrawal stops every reminder not yet sent.',
+      'Reminder times are the same offsets as reminder emails; keep it to three or fewer.',
+      'Needs a Twilio number registered for US A2P 10DLC. The request shape is unverified against a real PostHog project.',
+    ],
+  },
   roadmap('marketo', 'Marketo', 'marketing', 'Leads and program membership in Marketo.'),
   roadmap(
     'hubspot-marketing',

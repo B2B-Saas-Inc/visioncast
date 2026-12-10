@@ -494,6 +494,18 @@ What it does:
 - **Settings and consent.** API key (Bearer, sent only to `api.dub.co`), optional event names, the two Yes/No choices and the data-processing confirmation. Enabling requires **Advertising** consent on the destination and the **attribution** data group. Conversion tracking needs a Dub Business plan or higher.
 - **Unverified:** the click ID format (the docs show only opaque examples; ours accepts `[A-Za-z0-9_-]{1,128}`); the response to a duplicate lead (the page says `null`, the schema says an object; any 2xx counts as delivered); whether a sale for an unknown customer without a click ID is a 2xx.
 
+## PostHog SMS reminders (text reminders sent by a PostHog workflow; no PostHog project used)
+
+Status: **source implemented in `webinars/native_providers/posthog_sms.py`; tests mock-only (`tests/test_native_posthog_sms.py`); not checked against a PostHog project or a real text message.**
+
+Split of work: VisionCast decides who is texted and when; PostHog Workflows sends the SMS through the project's own Twilio integration. VisionCast holds no Twilio credential.
+
+- **When.** The destination listens to `reminder.due`, which the existing scheduler (`scheduling.process_due_reminders`) enqueues once per `REMINDER_OFFSETS_MINUTES` entry per registration (default `1440,60`; for SMS use at most three, for example `1440,60,10`). Reminders are suppressed for cancelled registrations and sessions and superseded when a session is rescheduled, as for email.
+- **What.** `POST https://<us|eu>.i.posthog.com/capture/` with the project `phc_` key in the body and the event `sms_reminder_due` (name configurable). `distinct_id` is the verified email (else the person ID). `uuid` is derived from the delivery ID, so a retry is deduplicated by PostHog. Properties the workflow reads: `phone` (E.164), `session_title`, `starts_at_text` (local time with zone), `join_url`, `first_name`, plus the usual `webinar_*` IDs.
+- **Consent.** Enabling requires the **SMS** consent on the destination and the profile, consents, registration and event data groups. Delivery re-checks the person's latest SMS consent record, so a withdrawal stops all reminders not yet sent; the adapter checks the snapshot once more and never treats a missing record as a grant. No phone (or one that isn't E.164) means no text (`native_no_phone`). Skipped: cancelled registrations and registrations whose email was never verified (their consent is never attached, so they are never texted). The number texted is the person's current phone; a registrant who changes their number re-consents at registration, which records the new number.
+- **PostHog side.** A workflow triggered by `sms_reminder_due` with a Twilio SMS step: `to_number` = `{{ event.properties.phone }}`, a `from_number` on a Twilio number registered for US A2P 10DLC, and a message such as `{{ event.properties.session_title }} starts {{ event.properties.starts_at_text }}. Join: {{ event.properties.join_url }}`. Include opt-out wording (`Reply STOP to opt out`). Replies of STOP are handled by Twilio for the sender; mirror them into VisionCast consent where your process requires it.
+- **Unverified:** the capture endpoint accepting `uuid` as a dedupe key for this event; a workflow's behaviour when two reminders land close together.
+
 ## Marketer setup
 
 1. Ask the operator to allowlist the vendor host.
