@@ -11,6 +11,7 @@ pub mod captions;
 pub mod config;
 pub mod crew;
 pub mod media;
+pub mod platforms;
 pub mod sponsors;
 pub mod store;
 pub mod studio;

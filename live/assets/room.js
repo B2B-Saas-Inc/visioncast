@@ -2023,6 +2023,7 @@
     x: "Press Go live in X's Media Studio once the stream shows there.",
     linkedin: "Press Go live in LinkedIn's Live Studio once the preview shows there."
   };
+  var CONNECTED_TIP = "Through the connected account: its event is made, published and ended there for you.";
   var STATE_LABELS = { off: "Off", starting: "Connecting", live: "Sending", failed: "Failed" };
 
   function renderBroadcast() {
@@ -2042,7 +2043,8 @@
       list.appendChild(h("div", { class: "dest", "data-dest": d.platform },
         h("div", { class: "dest-head" }, h("strong", { text: PLATFORM_NAMES[d.platform] || d.platform }), h("span", { class: "dest-state " + d.status, text: label }), button),
         d.error ? h("p", { class: "error small", text: d.error }) : null,
-        going || (!live && d.armed) ? h("p", { class: "muted small", text: PLATFORM_TIPS[d.platform] }) : null));
+        going || (!live && d.armed) ? h("p", { class: "muted small", text: d.connected ? CONNECTED_TIP : PLATFORM_TIPS[d.platform] }) : null,
+        d.link ? h("p", { class: "small" }, h("a", { href: d.link, target: "_blank", rel: "noopener noreferrer", text: "Watch on " + (PLATFORM_NAMES[d.platform] || d.platform) })) : null));
     });
   }
 
