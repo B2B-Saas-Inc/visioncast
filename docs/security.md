@@ -51,6 +51,17 @@ Only superusers can create or change users, groups and role membership. The Admi
   - Dedupe on `Webinar-Delivery-Id`.
 - **Deletion:** `OutboxMessage.person` is `CASCADE` (migration 0004). Deleting a Person deletes their queued and historical messages, so no personal-data payload outlives the Person row. Erasure (`erase_person`) still marks rather than deletes.
 
+## Sponsors
+
+Details in [sponsors.md](sponsors.md).
+
+- **Tracked links** (`/s/<token>`): the token is random per sponsor on an event, and the redirect goes only to the https link an Editor saved for it (or the sponsor's website), checked as a public https URL on save. Drafts and private events answer 404, so tokens don't reveal unpublished events. Clicks and views are counted per address with a cap, and nothing about the visitor is stored.
+- **Report links** (`/sponsor-report/<token>`): only the token's SHA-256 is stored, and the link is shown once. Unknown, expired and revoked links get the same 404. Pages are `no-store`, `noindex` and `no-referrer`, rate-limited per address, and every leads download is audited.
+- **Leads** are only registrants who ticked a consent whose version matches the sponsors and text they were shown; unverified submissions record nothing, and a later "no" withdraws. Lead consents and the leads export are Administrator-only in the studio and `reporting`-only over the API. CSV cells a spreadsheet would run as a formula are prefixed with `'`.
+- **Private fields** (contact, notes, price, lead-sharing flag) never reach the public API, webhooks or emails, and `config_read` keys get the contact fields as `null`.
+- **SVG logos** are parsed and rebuilt against an allowlist (`webinars/svg.py`): no DOCTYPE or entities, scripts, event handlers, `foreignObject`, embedded images, links, animation or external references. They're served with `nosniff` and a sandboxing CSP. Event covers, card images and the brand logo stay raster.
+- **Invoices** move no money through VisionCast. `paid`, `void` and `uncollectible` are set only by signed Stripe webhooks that match the invoice, mode, currency and amount; refunds are recorded, not made.
+
 ## Your own live server
 
 The LiveKit add-on ([live/README.md](../live/README.md)) runs on a separate server.

@@ -35,7 +35,7 @@ You keep the page. You keep the data. Nobody can reprice either one.
 |---|---|
 | Event pages on the vendor's subdomain, in the vendor's template | Event pages at `yoursite.com/events`, built with your own components |
 | An embed that won't style, won't resize on mobile, or isn't supported any more | A JSON API, a dependency-free form script, and kits for WordPress, Next.js, Astro, SvelteKit, Nuxt, Sanity, Contentful, Payload and Prismic |
-| A three-field form, synced late, missing the UTMs, sometimes twice | Your own fields, sent server-side to 17 tools with consent rules. One person per verified email, merged with the anonymous website visitor in PostHog, Amplitude and Mixpanel |
+| A three-field form, synced late, missing the UTMs, sometimes twice | Your own fields, sent server-side to 18 tools with consent rules. One person per verified email, merged with the anonymous website visitor in PostHog, Amplitude and Mixpanel |
 | Pricing per attendee or per contact, attendee caps, annual escalators | Apache 2.0. No vendor caps, no seats, no contract. You pay for a server |
 | A new video tool means rebuilding every page | You pick the video tool per session, or run your own on LiveKit. Pages and data stay put |
 
@@ -72,12 +72,12 @@ flowchart LR
 
 ### For marketers
 
-* **A studio built for running a program.** Templates with complete copy, Attention / Interest / Decision / Action fields, learning outcomes, hosts and topics, revision history, and a readiness check before anything goes public. [docs/studio.md](docs/studio.md)
+* **A studio built for running a program.** Templates with complete copy, Attention / Interest / Decision / Action fields, learning outcomes, speakers labelled as hosts or guests, topics, revision history, and a readiness check before anything goes public. [docs/studio.md](docs/studio.md)
 * **A form builder.** Pick standard fields, add custom ones, reorder, and version forms so past registrations stay consistent. [docs/field-mapping.md](docs/field-mapping.md)
 * **Sessions that behave.** Recurring series, real time zones (daylight-saving edge cases included), reschedules and cancellations that update calendar invites instead of duplicating them, and reminders that skip when late.
 * **A hosted waiting room.** A stable room link per session reveals the join URL only when the doors open and records check-ins as attendance. [docs/waiting-room.md](docs/waiting-room.md)
 * **RSS feeds of your events.** Upcoming sessions, past ones with their recordings, or both, at `/feeds/upcoming.xml`, `/feeds/past.xml` and `/feeds/events.xml`, each narrowed by topic or host if you like. Every item links to the event's page on your site. [docs/api-reference.md](docs/api-reference.md#rss-feeds-get-feedsupcomingxml-feedspastxml-feedseventsxml)
-* **Event sponsors.** A reusable sponsor library with tiers, logos for light and dark backgrounds, placements on the event page, waiting room and attendee emails, and tracked links with UTM parameters and click counts. [docs/sponsors.md](docs/sponsors.md)
+* **Event sponsors.** A reusable sponsor library with tiers, logos for light and dark backgrounds (PNG, JPEG, WebP or sanitized SVG), placements on the event page, waiting room, attendee emails and the live room, and tracked links with UTM parameters. Per sponsor: views, clicks and click rate per placement with CSV export, leads from registrants who ticked a versioned consent box, a read-only report link to send the sponsor, contract status and deliverables, and Stripe invoices (deposits and installments) from your own Stripe account. [docs/sponsors.md](docs/sponsors.md)
 * **Seats and paid tickets** (preview). Hard seat limits with holds, Stripe Checkout, and a verified mailbox before any paid seat. Refunds stay in Stripe. [docs/tickets.md](docs/tickets.md)
 * **Reports and roles.** Registration and attendance per session, delivery health, and Administrator / Editor / Analyst roles with personal data masked for Analysts.
 
@@ -86,16 +86,17 @@ flowchart LR
 * **18 native integrations** (tested against mocked vendor APIs; not yet live-verified): PostHog, HubSpot, Salesforce, Customer.io, Attio, Segment, Google Analytics 4, Amplitude, Mixpanel, RudderStack, Brevo, Pipedrive, ActiveCampaign, Mailchimp, beehiiv, Resend, Amazon SES and Dub (RSVPs as Dub leads, paid tickets as sales). You add the API key once in the studio; VisionCast only ever sends it to that vendor's own host. [docs/native-integrations.md](docs/native-integrations.md)
 * **Identity that doesn't create duplicates.** PostHog, Amplitude and Mixpanel identify people by verified email, and VisionCast merges in the anonymous visitor ID your website already tracked.
 * **Consent and attribution.** Analytics, advertising and SMS consent travel with every registration and gate every integration. UTMs, click IDs and first-party cookies are captured only with the matching consent, with separate first-touch and registration-touch records.
+* **Luma sync** (optional, off by default). Gives each allowlisted session its own Luma event and swaps guests both ways, run by the `sync_luma` command. [docs/luma.md](docs/luma.md)
 * **Signed webhooks.** Timestamped HMAC signatures, stable delivery IDs, per-destination data groups, and ready recipes for Zapier, Make and n8n. [docs/webhooks.md](docs/webhooks.md)
 * **Attendance from the source.** Pull attendance from Zoom, your own LiveKit server, Riverside (unverified) or a file from any provider. It never runs automatically and never guesses an ambiguous match. [docs/hosting.md](docs/hosting.md)
 
 ### For developers
 
-* **APIs.** A public read API, a registration API with idempotency keys, a first-party proxy API, and a management API for events, sessions, forms and attendance. OpenAPI 3.1 at `/api/v1/openapi.json`. [docs/api-reference.md](docs/api-reference.md), [docs/management-api.md](docs/management-api.md)
+* **APIs.** A public read API, a registration API with idempotency keys, a first-party proxy API, and a management API for events, sessions, forms, attendance and sponsors. OpenAPI 3.1 at `/api/v1/openapi.json`. [docs/api-reference.md](docs/api-reference.md), [docs/management-api.md](docs/management-api.md)
 * **Website kits.** A WordPress plugin; references for Next.js, Astro, SvelteKit, Nuxt, React, Vue and Svelte; CMS integrations for Sanity, Contentful, Payload and Prismic; a dependency-free form script and a Google Tag Manager tag. The WordPress plugin and the Next.js, SvelteKit, Astro and Nuxt kits were each installed fresh in Docker; none is production-tested on a real site yet. [docs/kits.md](docs/kits.md)
 * **Recognition without accounts.** A returning browser skips fields it already gave, through a revocable HttpOnly cookie. An email address alone never reveals or changes anyone's profile.
 * **Hosting providers** (preview). Create, update or attach Zoom Webinars; create Wistia and Sequel sessions; attach Riverside with per-registrant links; manual links for StreamYard; rooms on your own LiveKit server. [docs/hosting.md](docs/hosting.md)
-* **Your own video** (optional add-on). A live studio on a LiveKit server you run, at addresses like `live.example.com/your-event`, in 1080p with high-quality stereo sound: hosts, guests and producers each with their own link, in a green room; go live when ready; layouts you can save, frames, GIF and video overlays, slides from PDF or PowerPoint, screen sharing, virtual backgrounds; polls that pop up or run on a schedule, moderated chat with reactions, public or private Q&A, surveys, downloads; attendees invited on stage; breakout rooms and a networking hub; holding graphics before and after the session; videos on the stage, uploaded or played from a CDN link, including a whole pre-recorded session started from the green room, and sent through the media server for large audiences; recorded sessions played as if live; RTMP in from an encoder; broadcast out to YouTube, Meta, X and LinkedIn, by stream key or through their live APIs with your own app (events made, published and ended for you); live captions, translated if you like, saved per speaker with the recording; recordings at 1080p for your website and YouTube, with a watch page you can publish, and each speaker's own full-quality copy. Settings live at `/admin`, where everyone signs in as themselves and People lists everyone, crew included. What people did comes back to VisionCast and your CRM. [live/README.md](live/README.md)
+* **Your own video** (optional add-on). A live studio on a LiveKit server you run, at addresses like `live.example.com/your-event`, in 1080p with high-quality stereo sound: hosts, guests and producers each with their own link, in a green room; go live when ready; layouts you can save, frames, GIF and video overlays, slides from PDF or PowerPoint, screen sharing, virtual backgrounds; polls that pop up or run on a schedule, moderated chat with reactions, public or private Q&A, surveys, downloads; attendees invited on stage; breakout rooms and a networking hub; holding graphics before and after the session; sponsor logos under the stage; videos on the stage, uploaded or played from a CDN link, including a whole pre-recorded session started from the green room, and sent through the media server for large audiences; recorded sessions played as if live; RTMP in from an encoder; broadcast out to YouTube, Meta, X and LinkedIn, by stream key or through their live APIs with your own app (events made, published and ended for you); live captions, translated if you like, saved per speaker with the recording; recordings at 1080p for your website and YouTube, with a watch page you can publish, and each speaker's own full-quality copy. Settings live at `/admin`, where everyone signs in as themselves and People lists everyone, crew included. What people did comes back to VisionCast and your CRM. [live/README.md](live/README.md)
 * **Your name on it, on any provider.** One command puts the studio and live rooms on a server, with your name, colour and logo. Any provider that gives you a real server with a public address will do. [docs/branding.md](docs/branding.md)
 * **An MCP server.** Claude and other assistants can draft events, schedule sessions, record attendance and pull reports with a scoped key, under the same rules as your team. [docs/mcp.md](docs/mcp.md)
 
@@ -108,7 +109,7 @@ flowchart LR
 
 ## What VisionCast is not
 
-* **Not an email platform.** Confirmations, reminders and follow-ups go out as events (`registration.created`, `reminder.due`, ...) for your email tool to send. VisionCast only sends its own operational mail: waiting-room codes and teammate invitations. [docs/email.md](docs/email.md)
+* **Not an email platform.** Confirmations, reminders and follow-ups go out as events (`registration.created`, `reminder.due`, ...) for your email tool to send, or, if you add a Resend, Amazon SES or PostHog transactional email destination, through your own account with VisionCast's plain templates. There are no campaigns or newsletters. Its own operational mail is waiting-room codes and teammate invitations. [docs/email.md](docs/email.md)
 * **Not a video platform, unless you add one.** Join and recording links point at your existing webinar tool, and the waiting room controls when the join link appears. If you want your own video, the optional [LiveKit add-on](live/README.md) runs the whole session on a separate server of yours.
 * **Not multi-tenant, and not a CRM.** One install serves one organisation. It doesn't verify phone numbers, and it verifies email addresses only through the waiting-room code.
 
@@ -141,7 +142,7 @@ Add sample events with `docker compose run --rm web manage seed_public_demo`. Th
 * The API key is printed once. It belongs in your first-party proxy (`sdk/proxy/`), never in page source or GTM.
 * The web port binds to `127.0.0.1:8000`: studio at `/studio/`, Django admin at `/admin/`, health at `/healthz`.
 * Container roles (`docker/entrypoint.sh`): `web` (gunicorn), `worker` (`run_worker`), `migrate` (explicit, never automatic) and `manage <args>`.
-* Other commands: `show_version [--verbose]`, `purge_personal_data --person <uuid> | --older-than-days N [--dry-run]`, `set_destination_secret`, `sync_roles`. Day-two operations: [docs/operations.md](docs/operations.md).
+* Other commands: `show_version [--verbose]`, `purge_personal_data --person <uuid> | --older-than-days N [--dry-run]`, `set_destination_secret`, `sync_roles`, `connect_live_server` ([live/README.md](live/README.md)), `sync_luma <occurrence> [--apply]` ([docs/luma.md](docs/luma.md)). Day-two operations: [docs/operations.md](docs/operations.md).
 
 ### Use the published image
 
@@ -221,9 +222,9 @@ Full rules: [docs/architecture.md](docs/architecture.md#identity-rules) and [doc
 
 | Studio role | Can |
 |---|---|
-| Administrator | Everything in the studio: events, people, integrations, API keys, deliveries, audit log, reports. Can view, but not change, users and groups. |
-| Editor | Events, sessions, series, hosts, topics, forms and attendance entries. No personal-data screens. |
-| Analyst | Read-only events and registrations (personal data masked) and reports. |
+| Administrator | Everything in the studio: events, people, integrations, API keys, deliveries, audit log, reports, sponsor tiers, sponsor invoices and sponsor leads. Can view, but not change, users and groups. |
+| Editor | Events, sessions, series, speakers, topics, forms and attendance entries; the sponsor library, sponsors on events, contracts, deliverables and sponsor report links. No personal-data screens, no sponsor tiers or billing. |
+| Analyst | Read-only events, sponsors and registrations (personal data masked), reports and sponsor results. |
 
 Only **superusers** manage users, groups and role membership. `bootstrap_admin` creates the first account as a superuser in the Administrator group; give everyone else a role, not superuser status. Run `sync_roles` after every upgrade.
 
@@ -232,24 +233,24 @@ Only **superusers** manage users, groups and role membership. `bootstrap_admin` 
 | `register` | `POST /api/v1/registrations` from a server (no browser cookie). |
 | `proxy` | Registration plus profile, reset and registration status, forwarding the browser cookie (first-party proxy). |
 | `trusted` | **Privileged.** Registration from a trusted server; organisation IDs stored as verified. |
-| `content_write` | Management API: events, hosts, topics, forms, sessions, cancellation. |
+| `content_write` | Management API: events, speakers, topics, forms, sessions, cancellation, sponsors, tiers, sponsors on events, deliverables and sponsor report links. |
 | `attendance_write` | Management API: attendance only. |
 | `publication` | **Privileged.** Event visibility changes (with `content_write`) and recordings, both confirmed with a 428 round trip; MCP publication tools. |
 | `config_read` | Read-only management access to events, sessions and waiting rooms, drafts included; redacted configuration over MCP. |
-| `public_read`, `reporting` | MCP only: public read tools and resources; report summary. Public REST reads need no key. |
+| `public_read`, `reporting` | `public_read`: MCP public read tools and resources (public REST reads need no key). `reporting`: the MCP report summary, and over REST a sponsor's results and its leads export. |
 | `delivery_admin`, `keys_admin`, `team_admin` | **Privileged.** MCP only; see [docs/mcp.md](docs/mcp.md). |
-| `payments_admin` | **Privileged.** Stripe account (set-only secrets), prices, orders and refunds recorded from Stripe. No money moves through the API. |
+| `payments_admin` | **Privileged.** Stripe account (set-only secrets), prices, orders and refunds recorded from Stripe; sponsor invoices (create, send, void, record a refund). No money moves through the API. |
 | `hosting_admin`, `hosting_provision` | **Privileged.** `hosting_admin`: hosting accounts with set-only credentials, and the live server's brand. `hosting_provision`: provider session create, update, attach and reconcile, and a live session's crew, settings, broadcast destinations and engagement. |
 
 No scope implies another. VisionCast stores keys hashed and shows each one once. Only a superuser can grant a privileged scope, in the studio or with `manage.py create_api_key`.
 
 ## Status
 
-VisionCast is a pre-release. Here is exactly where it stands on **0.4.22-pre** (2026-11-19). [docs/validation.md](docs/validation.md) records every run with its date; [docs/remaining-gaps.md](docs/remaining-gaps.md) and [docs/release-checklist.md](docs/release-checklist.md) list what's left.
+VisionCast is a pre-release. Here is exactly where it stands on **0.4.24-pre** (reconciled 2026-12-10). [docs/validation.md](docs/validation.md) records every run with its date; [docs/remaining-gaps.md](docs/remaining-gaps.md) and [docs/release-checklist.md](docs/release-checklist.md) list what's left.
 
 **Proven**
 
-* 2,578 automated tests pass on Python 3.12 and PostgreSQL 16 at this release, with lint, system and migration checks clean, plus 111 for the live service.
+* 2,578 automated tests passed on Python 3.12 and PostgreSQL 16 on 0.4.16-pre (2026-11-18, the last PostgreSQL run), with lint, system and migration checks clean, plus 111 for the live service. On 2026-12-10, after sponsors, Dub, speaker roles, Luma and the platform live APIs landed, the SQLite suite ran 2,730 passed, 1 known failure (`test_mcp_config.py::test_readiness_and_destinations_redacted`, failing on `main` since before these changes) and 13 skipped (the PostgreSQL-only tests and the LiveKit stack test), and the live service's 118 passed; the PostgreSQL run hasn't been repeated since ([docs/validation.md](docs/validation.md)).
 * A real-browser walkthrough of the studio passes 13 of 13 steps, plus browser suites for the form script, Google Tag Manager tag and Riverside flow.
 * An end-to-end acceptance test covers create, provision, register, pay, check in, record attendance and deliver.
 * Images build for amd64 and arm64 and publish to GHCR on every tag; backup, restore, in-place upgrade and rollback have been rehearsed.
@@ -271,7 +272,7 @@ VisionCast is a pre-release. Here is exactly where it stands on **0.4.22-pre** (
 
 **Not yet proven**
 
-* Native integrations, Stripe and hosting providers have only been tested against mocked vendor APIs. Each needs a live sandbox run before you rely on it. LiveKit is the exception: it runs on a public server, where video went through TURN over TLS on port 443 with nothing else allowed. It hasn't yet run a real session with people on phones, on Safari with a camera, or to a real streaming platform.
+* Native integrations (Dub included), Stripe (paid tickets and sponsor invoices), Luma, hosting providers and the live server's YouTube, LinkedIn and X live APIs have only been tested against mocked vendor APIs. Each needs a live sandbox run before you rely on it. LiveKit is the exception: it runs on a public server, where video went through TURN over TLS on port 443 with nothing else allowed. It hasn't yet run a real session with people on phones, on Safari with a camera, or to a real streaming platform.
 * One website kit runs on a real production site (Astro 7 on Vercel, https behind Vercel's CDN, the proxy as a Vercel route handler, the vendored form script) serves the events pages from the studio. The WordPress, Next, SvelteKit, Nuxt, static and CMS kits were installed fresh in Docker only.
 * Nobody independent has run a security audit. The core app has had no load test. The live add-on has had an adversarial code review, a repeatable attack suite and a load test, all on one machine ([docs/validation.md](docs/validation.md)).
 
@@ -324,16 +325,20 @@ Issues and pull requests are welcome. Please include a test with every behaviour
 | [deploy/production/README.md](deploy/production/README.md) | A production install on DigitalOcean behind Cloudflare, upgrades, verification |
 | [docs/studio.md](docs/studio.md) | The marketer studio |
 | [docs/kits.md](docs/kits.md), [docs/browser-integration.md](docs/browser-integration.md), [docs/integration.md](docs/integration.md) | Website kits, form script, consent, first-party proxy, Google Tag Manager |
-| [live/README.md](live/README.md) | Your own video: the studio, roles, addresses, `/admin`, videos on the stage, recordings, captions, graphics, broadcasting, capacity, choosing a provider, and the service's API |
+| [live/README.md](live/README.md) | Your own video: the studio, roles, addresses, `/admin`, videos on the stage, recordings, captions, graphics, sponsors, broadcasting by stream key or through YouTube's, LinkedIn's and X's live APIs, capacity, choosing a provider, and the service's API |
 | [docs/branding.md](docs/branding.md) | One-step install of the studio and live rooms with your name, colour and logo, backups and upgrades |
 | [docs/native-integrations.md](docs/native-integrations.md), [docs/webhooks.md](docs/webhooks.md) | Native integrations; webhook payloads, signatures, retries |
-| [docs/waiting-room.md](docs/waiting-room.md), [docs/tickets.md](docs/tickets.md), [docs/hosting.md](docs/hosting.md), [docs/email.md](docs/email.md) | Waiting room, seats and paid tickets, hosting providers, operational email |
+| [docs/waiting-room.md](docs/waiting-room.md), [docs/tickets.md](docs/tickets.md), [docs/hosting.md](docs/hosting.md), [docs/email.md](docs/email.md) | Waiting room, seats and paid tickets, hosting providers, operational and attendee email |
+| [docs/sponsors.md](docs/sponsors.md) | Sponsor library and tiers, placements, tracked links, results and CSVs, lead-sharing consent, report links, contracts and deliverables, Stripe invoices, the live room |
+| [docs/luma.md](docs/luma.md) | Optional Luma event and guest sync |
 | [docs/api-reference.md](docs/api-reference.md), [docs/management-api.md](docs/management-api.md), `GET /api/v1/openapi.json` | Public, registration, proxy and management APIs; OpenAPI 3.1 |
 | [docs/mcp.md](docs/mcp.md) | MCP server for AI assistants |
 | [docs/field-mapping.md](docs/field-mapping.md), [docs/field-dictionary.md](docs/field-dictionary.md), [docs/registration.schema.json](docs/registration.schema.json) | Form schema, field mapping, registration JSON Schema |
 | [docs/architecture.md](docs/architecture.md) | Components, identity rules, outbox design, roles |
 | [docs/security.md](docs/security.md), [docs/threat-model.md](docs/threat-model.md) | Security behaviour, threats and residual risks |
-| [docs/operations.md](docs/operations.md) | Edge setup, key rotation, backup and restore, upgrade and rollback, retention, logging |
+| [docs/operations.md](docs/operations.md), [docs/operational-settings.md](docs/operational-settings.md) | Edge setup, key rotation, backup and restore, upgrade and rollback, retention, logging; tunable settings |
+| [docs/continuation-api.md](docs/continuation-api.md), [docs/continuation-calendar.md](docs/continuation-calendar.md) | Read-only management with `config_read`, direct-mode calendar links, `my-registration`; event-page URLs in calendar entries |
+| [docs/brand/README.md](docs/brand/README.md) | VisionCast's own logos and social cards |
 | [docs/validation.md](docs/validation.md), [docs/remaining-gaps.md](docs/remaining-gaps.md), [docs/release-checklist.md](docs/release-checklist.md) | Release evidence, open gaps, release gates |
 | [examples/verify_webhook.py](examples/verify_webhook.py) | Replay-safe webhook signature check |
 

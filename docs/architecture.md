@@ -6,12 +6,14 @@ either the web process (`gunicorn config.wsgi`) or the durable worker
 schedule live in PostgreSQL and are claimed with `SELECT … FOR UPDATE SKIP LOCKED`
 plus time-bounded leases.
 
-The platform sends no marketing or lifecycle email and no SMS, and hosts no media:
-confirmations, reminders and lifecycle changes are emitted as webhook events for an
-external email/marketing automation system, and join/recording URLs point at an
-external webinar or video service. The only email it sends itself (when
-`EMAIL_DELIVERY=smtp`, off by default) is operational: waiting-room verification
-codes/links and team invitations ([email.md](email.md)).
+The platform sends no marketing email and no SMS, and hosts no media: confirmations,
+reminders and lifecycle changes are emitted as webhook events for an external
+email/marketing automation system, and join/recording URLs point at an external webinar
+or video service (or the optional live server in `live/`). Attendee emails can instead be
+sent through the operator's own Resend, Amazon SES or PostHog account, as outbox
+destinations like any other. The only email it sends itself (when `EMAIL_DELIVERY` is
+`smtp` or `posthog`, off by default) is operational: waiting-room verification codes/links
+and team invitations ([email.md](email.md)).
 
 ## Layout
 
@@ -42,8 +44,16 @@ codes/links and team invitations ([email.md](email.md)).
 | `webinars/delivery.py` | Lease-based claim, signed delivery, retries/backoff, dead-letter |
 | `webinars/reporting.py` | Minimal aggregate reporting (no inferred attendance) |
 | `webinars/hosting/*` | Hosting providers: one adapter per provider (`zoom`, `wistia`, `sequel`, `riverside`, `streamyard`, `livekit`), `service` (create, update, attach, personal links, crew), and for your own live server `engagement` (what attendees did) and `room_status` (the session's status following the live room, and rooms deleted there). See `hosting.md` |
+| `webinars/native_integrations.py`, `webinars/native_providers/*` | Native vendor adapters; each newer provider (Dub, Salesforce, Pipedrive, Resend, SES, PostHog email and others) is one module with per-destination encrypted settings. See `native-integrations.md` |
+| `webinars/payments.py` | Stripe Checkout for paid tickets and the Stripe webhook (`tickets.md`) |
+| `webinars/sponsors.py`, `sponsor_billing.py`, `sponsor_analytics.py`, `sponsor_deliverables.py`, `sponsor_report_views.py`, `api/sponsors.py` | Sponsor library, tiers, sponsors on events, tracked links and view counts, Stripe invoices, results and CSVs, lead-sharing consent, contracts and deliverables, the sponsor report link, and their management API (`sponsors.md`) |
+| `webinars/covers.py`, `webinars/svg.py` | Image uploads re-encoded from pixels; SVG sponsor logos rebuilt against an allowlist |
+| `webinars/feeds.py` | RSS feeds of upcoming and past events |
+| `webinars/luma.py` | Optional Luma event and guest sync, run by `sync_luma` (`luma.md`) |
+| `webinars/mcp.py`, `mcp_config.py`, `mcp_resources.py` | MCP server (`mcp.md`) |
+| `webinars/studio/*` | The marketer studio (`studio.md`) |
 | `webinars/admin.py` | Marketing admin UI, role-aware PII masking, outbox retry action |
-| `webinars/management/commands/*` | `bootstrap_admin`, `create_api_key`, `run_worker`, `purge_personal_data`, `sync_roles`, `set_destination_secret` |
+| `webinars/management/commands/*` | `bootstrap_admin`, `create_api_key`, `run_worker`, `purge_personal_data`, `sync_roles`, `set_destination_secret`, `show_version`, `seed_public_demo`, `connect_live_server`, `sync_luma` |
 | `tests/` | pytest-django suite (PostgreSQL required for concurrency tests) |
 | `Dockerfile`, `compose.yaml`, `.env.example`, `requirements.txt`, `pyproject.toml` | Deployment |
 | `docs/*` | API reference/OpenAPI, management API, field mapping guide, webhooks, security, threat model, operations |
@@ -233,7 +243,9 @@ deletes their outbox messages (`CASCADE`).
 Between batches the worker also runs side sweeps, each isolated so a failure never stops delivery:
 paid-ticket reconciliation, providers' personal links, and for your own live server, engagement and
 the live room's status (`webinars/hosting/room_status.py`: about once a minute per session near its
-time, and every 2 minutes a check for rooms deleted on the live server).
+time, and every 2 minutes a check for rooms deleted on the live server). The same status sync sends the
+live room its sponsors when they changed. The Luma sync is not a worker sweep: it runs only when
+`sync_luma` is run.
 
 ## Roles
 
@@ -241,7 +253,11 @@ Defined in `webinars/roles.py`; `sync_roles` replaces each group's permissions w
 
 * **Administrator** – everything in the webinars app incl. people, destinations, API keys, outbox,
   audit log and reports. Users and groups are **view-only**.
-* **Editor** – events, occurrences, series, hosts, topics, forms (add/change/view), attendance entries. No PII.
-* **Analyst** – read-only events/occurrences/series/hosts/topics/forms, registrations with PII masked, reporting.
+* **Editor** – events, occurrences, series, hosts, topics, forms (add/change/view), attendance entries; the
+  sponsor library (add/change, not delete), sponsors on events and their deliverables. Sponsor tiers and
+  invoices are view-only. No PII, so no sponsor lead consents.
+* **Analyst** – read-only events/occurrences/series/hosts/topics/forms, sponsors, tiers, clicks, views,
+  invoices and deliverables, registrations with PII masked, reporting.
+* Sponsor lead consents are personal data: only Administrators see them and export leads.
 * **Superuser** – the only account type that can create or change users, groups and role membership.
   `bootstrap_admin` creates the first account as a superuser in the Administrator group.
