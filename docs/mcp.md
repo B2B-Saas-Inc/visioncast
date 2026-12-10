@@ -23,6 +23,8 @@ Auth: API keys (`Authorization: Bearer wbk_...`). `tools/list` shows only tools 
 | hosting_admin | hosting accounts: list, create, update, set-only credentials (gated); the live server's brand | superuser / owner shell only |
 | hosting_provision | providers, session hosting state, execute create/update/attach, reconcile unknown outcomes (sessions and Riverside registrants), manual links (gated); a live session's crew, settings, broadcast destinations and engagement | superuser / owner shell only |
 
+Sponsors (library, tiers, results, leads, report links, deliverables and invoices) and the Luma sync have no MCP tools: use the REST management API ([sponsors.md](sponsors.md#management-api)) and `sync_luma`. Speakers are created with `create_host`, labelled `host` (default) or `guest`.
+
 `create_api_key` (MCP) can grant only public_read, register, proxy, reporting, content_write, attendance_write, config_read — and only those the calling key holds. Privileged scopes (`trusted`, publication, delivery_admin, keys_admin, team_admin) are never delegable and are granted only by a superuser in the studio or `manage.py create_api_key`. The MCP `create_api_key` tool also rejects names that are blank after trimming.
 
 ### team_admin: delegated human authority

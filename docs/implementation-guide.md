@@ -196,7 +196,9 @@ Public responses **never** contain `joinUrl`, `waitingRoomUrl` or the managed ro
 | Hero | `heroImageUrl` (meaningful alt text from `title`). Leave the image out when it is `null`. |
 | Attention / Interest / Decision / Action sections | `aida.*`. Use `aida.action` near the form. |
 | "You'll learn" | `learningOutcomes[]` |
-| Host or Hosts heading | `hosts.length === 1 ? "Host" : "Hosts"`. Render `name`, `title`, `imageUrl`. |
+| Host or Hosts heading | `hosts.length === 1 ? "Host" : "Hosts"`. Render `name`, `title`, `imageUrl`. Each has `role`, `host` or `guest`, if you want to show guests separately ("Hosted by … with …"). |
+| Sponsors | `sponsors[]` whose `placements` include `event_page`, in the order given. Link each logo to `clickUrl` + `?p=event_page` with `rel="sponsored"`, use `logoDark` on dark backgrounds, and load `impressionUrl` + `?p=event_page` to count views ([sponsors.md](sponsors.md#public-api)). |
+| Sponsor consent | When `sponsorLeadSharing` isn't null, an unticked checkbox with its `disclosureText`, named `consents.sponsors` with `data-disclosure-version` ([sponsors.md](sponsors.md#leads)). |
 | Topic chips | `topics[]`, linking to `/webinars?topic=<slug>` |
 | Submit label | `cta` register label. Put the confirm label in `data-confirm-label`. |
 
@@ -440,7 +442,10 @@ Create a Destination in the admin with these fields: `url` (https, host in
 `required_consents[]`, `field_mapping{}`, `include_private_links`, `max_attempts`
 and `enabled`. Then set the secret with `set_destination_secret`. Native vendor
 adapters are covered in [native-integrations.md](native-integrations.md), which is
-maintained separately. Treat a vendor as available only when that document says it is
+maintained separately. Instead of building confirmations and reminders in your ESP from
+these webhooks, a Resend, Amazon SES or PostHog transactional email destination can send
+them through your own account with VisionCast's templates ([email.md](email.md)); use one
+path or the other for each message, not both. Treat a vendor as available only when that document says it is
 implemented and verified.
 
 ### 7.2 Payload (schemaVersion "1", `webinars/outbox.py`)
@@ -613,7 +618,7 @@ late.
 
 ### 9.2 Your own live video: LiveKit add-on [Supported] [Preview]
 
-Optional. Zoom and the other hosting providers keep working without it. It runs live sessions on a separate server of yours: a studio with a green room, hosts, producers and guests, screen sharing, frames and on-screen graphics, holding graphics, videos on the stage (uploaded or from a CDN link, up to whole pre-recorded sessions), polls, moderated chat and Q&A, live captions, recording at 1080p, and broadcasting to YouTube, Meta, X and LinkedIn. Full reference: [live/README.md](../live/README.md).
+Optional. Zoom and the other hosting providers keep working without it. It runs live sessions on a separate server of yours: a studio with a green room, hosts, producers and guests, screen sharing, frames and on-screen graphics, holding graphics, videos on the stage (uploaded or from a CDN link, up to whole pre-recorded sessions), polls, moderated chat and Q&A, live captions, recording at 1080p, and broadcasting to YouTube, Meta, X and LinkedIn, by stream key or through YouTube's, LinkedIn's and X's own live APIs with an app you register with each platform (Platform accounts at `/admin`). Sponsors placed in `lobby` or `live_room` appear in a strip under the stage. Full reference: [live/README.md](../live/README.md).
 
 **Starting from nothing?** [deploy/quickstart/install.sh](../deploy/quickstart/install.sh) puts the studio and live rooms on one server with your brand. See [branding.md](branding.md). The rest of this section adds live rooms to a VisionCast you already run.
 
@@ -725,6 +730,10 @@ tool moves money. Guides: `webinar://guides/tickets`, `webinar://guides/hosting`
   Show or hide the remaining count per session (`showRemaining`).
 - Refunds are never automated: refund in Stripe, then record it. A Stripe refund or
   dispute blocks admission.
+- **Sponsor invoices** use the same Stripe account ([sponsors.md](sponsors.md#billing)): add
+  `invoice.paid`, `invoice.voided` and `invoice.marked_uncollectible` to the Stripe webhook
+  endpoint, and give each billed sponsor a contact email. Invoicing needs `payments_admin` over
+  the API, or an Administrator in the studio.
 - Hosting ([hosting.md](hosting.md)): Zoom Webinars create/update/attach; Wistia and Sequel
   create only; Riverside attach with per-registrant links (paths unverified). No vendor adapter
   is sandbox-verified. Your own LiveKit server is section 9.2.

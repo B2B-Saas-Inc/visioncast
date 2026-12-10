@@ -2,6 +2,15 @@
 
 Test evidence, newest first. Implemented with Claude Code orchestrators and bounded subagents, independent review and corrective work. Public demonstration deployed; not production certification. No live payment/provider sends or registry publication.
 
+## Suites on `main` after 0.4.24-pre, with the live platform APIs — 2026-12-10
+
+Run while bringing the documentation up to date, on `e91d6b7` (sponsors, Dub click capture, host and guest speakers, SVG sponsor logos, the new confirmation email, Luma sync and YouTube/LinkedIn/X live APIs all merged). Local loop, not the PostgreSQL harness.
+
+- Python suite on SQLite (Python 3.13, `DJANGO_TEST_SQLITE=1`): **2,730 passed, 1 failed, 13 skipped** in 72 s. The failure, `tests/test_mcp_config.py::test_readiness_and_destinations_redacted`, already failed on `main` before these features. The skips are the 12 PostgreSQL-only concurrency tests and the LiveKit stack test. Ruff clean.
+- `sdk`: `npm test` **65 passed**; `node --test sdk/kits/test/kits.test.js sdk/kits/automation/test/automation.test.js` **22 passed**.
+- `live`: `cargo test` **94 HTTP + 24 unit passed**.
+- Not run: PostgreSQL 16, the browser suites, image build. Sponsor invoices, Dub, Luma and the platform live APIs remain mock-tested only ([remaining-gaps.md](remaining-gaps.md) R11, R12, R30 and the live section).
+
 ## Studio: RSS feeds of upcoming and past events — 2026-12-04
 
 - `GET /feeds/upcoming.xml`, `/feeds/past.xml` and `/feeds/events.xml` (`webinars/feeds.py`): RSS 2.0, one item per session of a public event, linking to its page from `PUBLIC_EVENT_URL_TEMPLATE`, with the RSS event module's start and end, topics, hosts, the card image and, for a past session, its published recording. `?topic=` and `?host=` narrow a feed. Built at most once a minute, `public, max-age=300`, and an ETag that ignores the build time answers `If-None-Match` with `304`. New optional `PUBLIC_EVENTS_URL` for the channel link. In the generated OpenAPI spec.

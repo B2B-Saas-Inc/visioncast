@@ -250,6 +250,9 @@ Rollback:
   requeued.
 * **Reminders**: late reminders beyond `REMINDER_LATE_GRACE_MINUTES` are marked
   `skipped_late` (not sent) — expected after worker downtime.
+* **Not in the worker**: the optional Luma sync runs only when `manage.py sync_luma
+  <occurrence> --apply` is run, one occurrence per command, never overlapping; schedule it
+  with host cron only after a supervised first run ([luma.md](luma.md)).
 
 ## 7. Retention and erasure
 
@@ -321,7 +324,9 @@ Runs from `deploy/live`. See [live/README.md](../live/README.md).
 | Retention | Rooms and what's in them go `LIVE_RETENTION_DAYS` after their end, 90 by default. Your bucket's files don't |
 | Delete a session | At the bottom of its page at `/admin`: keep its recordings in the bucket or delete them too. Its event is unlinked in the studio within a few minutes |
 
-**Don't change `LIVE_TICKET_KEY` around a session.** It signs every link and seals stream keys, so all links stop working and keys need entering again.
+| Platform accounts | YouTube, LinkedIn and X apps at `/admin`, Platform accounts. When a token can't be refreshed (LinkedIn often issues no refresh token), the crew is told to connect again; reconnect before the session |
+
+**Don't change `LIVE_TICKET_KEY` around a session.** It signs every link and seals stream keys and platform tokens, so all links stop working and keys and platform accounts need entering again.
 
 Watch the disk. Speakers' own recordings are on by default, about 4.5 GB per speaker-hour, and stay on the server's disk as well as being copied to the bucket. Uploaded stage videos can be up to 8 GB each. Both stay until the room is purged or deleted. Backups store each speaker's recording once, until it reaches the bucket, and leave stage videos out. Delete what you're done with.
 
