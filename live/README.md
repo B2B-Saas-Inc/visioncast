@@ -385,6 +385,7 @@ Set by `deploy/live/compose.yaml` and `.env`.
 | `LIVE_MAX_VIDEO_MB` | The size limit for videos played on the stage. Default 8192 |
 | `LIVE_VIDEO_INGRESS` | `1` when the ingress container runs (`COMPOSE_PROFILES=video`), so videos can be sent through the media server. On whenever `LIVE_INGRESS_URL` is set |
 | `LIVE_RETENTION_DAYS` | Days attendance and room records are kept after a session. Default 90. Recordings in your bucket aren't deleted |
+| `LIVE_AUTO_END_HOURS` | Hours a live session can stand empty (nobody connected, nobody on the stage) before it ends itself, which also stops its recording and broadcasts. Default 6; 0 turns it off |
 | `RECORDING_S3_BUCKET`, `_REGION`, `_ENDPOINT`, `_ACCESS_KEY`, `_SECRET_KEY`, `_FORCE_PATH_STYLE` | Where recordings go. With a bucket set, the service won't start without both keys |
 | `RECORDING_PUBLIC_BASE_URL` | Optional. Where the bucket can be read, so the studio can show a link |
 

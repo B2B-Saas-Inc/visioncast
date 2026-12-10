@@ -108,7 +108,10 @@
 
   var HOUR = 36e5, DAY = 24 * HOUR;
   // Live, coming up, or behind us. A session that never went live and is hours past its time is behind us too.
+  // A session still marked live long after it was due almost certainly never got ended.
+  function leftOpen(r) { return r.phase === "live" && Date.parse(r.startsAt) < Date.now() - 12 * HOUR; }
   function bucket(r) {
+    if (leftOpen(r)) { return "past"; }
     if (r.phase === "live") { return "live"; }
     if (r.phase === "ended") { return "past"; }
     return Date.parse(r.startsAt) < Date.now() - 6 * HOUR ? "past" : "upcoming";
@@ -122,6 +125,7 @@
   }
   function statusTag(r) {
     var b = bucket(r), diff = Date.parse(r.startsAt) - Date.now();
+    if (leftOpen(r)) { return h("span", { class: "tag warn", title: "It was started and never ended, and it's well past its time. Open it and end it in the room.", text: "Left open: end it" }); }
     if (b === "live") { return h("span", { class: "tag live", text: "Live now" }); }
     if (r.phase === "ended") { return h("span", { class: "tag quiet", text: "Ended" }); }
     if (b === "past") { return h("span", { class: "tag quiet", text: "Never went live" }); }
@@ -258,6 +262,7 @@
       var phaseText = { not_live: "Not live yet", live: "Live now", ended: "Ended" }[d.phase] || d.phase;
       var status = h("div", { class: "box admin-box", id: "session-phase" }, h("h3", { text: "Status" }),
         h("div", { class: "file" }, h("strong", { text: phaseText }),
+          allRooms.some(function (x) { return x.id === id && leftOpen(x); }) ? h("span", { class: "muted small", text: "Started long ago and never ended. Open the room and press End to close it." }) : null,
           d.phase === "ended" ? h("button", { class: "mini", type: "button", text: "Reopen session", title: "Opens it again, not live. Attendees go back to the countdown.", onclick: function () {
             api("/rooms/" + encodeURIComponent(id) + "/reopen", "POST").then(function () { session(id); saved("Reopened. You can go live again from the room."); }).catch(fail);
           } }) : null));
