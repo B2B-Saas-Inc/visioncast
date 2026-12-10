@@ -1,7 +1,7 @@
 # Continuation API: read-only management, direct-mode calendar, my registration
 
-Status: implemented and wired (routes, OpenAPI, settings, Node proxy); **tests written but
-not yet run** (`tests/test_continuation_api.py`, `tests/test_continuation_glue.py`).
+Status: implemented and wired (routes, OpenAPI, settings, Node proxy), with tests in
+`tests/test_continuation_api.py` and `tests/test_continuation_glue.py` that pass in the full suite.
 Nothing here sends email or webhooks or changes models or migrations.
 
 ## 1. Read-only management scope

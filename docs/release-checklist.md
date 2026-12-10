@@ -21,7 +21,7 @@ accepted, and every D item is in place. Any code change (including B) re-opens A
 |---|---|---|---|
 | A1 | Python suite, system check, migration drift, Ruff | `tests/run-pg.sh` (PG15) or `tests/run-pg16.sh` | **2,578 passed, 1 skipped** (LiveKit stack test) and Ruff clean on `0.4.16-pre` (2026-11-18, the local PostgreSQL 16 loop, not this harness; the studio hasn't changed since). Last run through the harness: 2,557 passed, 1 skipped, lint and `makemigrations --check` clean on `8607c72` (2026-11-04). Release tree |
 | A2 | Site tests, typecheck, production build | `site/`: `npm test`, `npm run typecheck`, `npm run build` | **51 passed**, typecheck and build passed (2026-10-27, 0.3.0-pre tree). Not re-recorded since |
-| A3 | SDK, proxy, kit and automation-recipe tests | `npm test` in `sdk/`; `node --test sdk/kits/test/kits.test.js sdk/kits/automation/test/automation.test.js` | **63 + 22 passed** (2026-10-27, 0.3.0-pre tree). Not rerun since |
+| A3 | SDK, proxy, kit and automation-recipe tests | `npm test` in `sdk/`; `node --test sdk/kits/test/kits.test.js sdk/kits/automation/test/automation.test.js` | **65 + 22 passed** (2026-12-10, `e91d6b7`, after 0.4.24-pre). Earlier 63 + 22 on the 0.3.0-pre tree |
 | A4 | Actual-app Chromium: studio journey, Riverside, GTM | `tests/browser-studio.cjs`, `browser-riverside.cjs` (+ `riverside_browser_seed.py`), `browser-gtm.cjs` against the preview settings | Studio **13/13** (2026-10-29, 0.3.7-pre); Riverside **8/8** and GTM **10/10** (2026-10-27). Not rerun on 0.4.x |
 | A5 | Mocked-backend SDK Chromium incl. web calendar links, `payment_required`, `verification_required` | `tests/browser-sdk.cjs` | **11/11** (2026-10-27, 0.3.0-pre tree). Not rerun since |
 | A6 | Python suite on PostgreSQL 16 + logical and application restore probe | `tests/run-pg16.sh` (includes `tests/restore_probe.py`) | Restore/decrypt/wrong-key/admin probe passed on `24e3493` (2026-10-27, Python 3.12.16 / PostgreSQL 16.15). The probe has not rerun on 0.4.x; the suite has (A1) |
@@ -36,8 +36,8 @@ accepted, and every D item is in place. Any code change (including B) re-opens A
 | A15 | WordPress plugin lint and fresh install | `php -l`; `bash sdk/kits/test/fresh-install.sh` (WordPress 7.1 / PHP 8.2 in Docker, block + shortcode + cache + subdirectory) | **Passed** (2026-10-27) |
 | A16 | Framework and CMS kits from fresh scaffolds | `bash sdk/kits/test/fresh-install.sh` (Next 16, SvelteKit 3, Astro 7, Nuxt 4, static snippet, Sanity/Payload/Prismic/Contentful validation) | **Passed** (2026-10-27) |
 | A17 | End-to-end acceptance workflow | `tests/test_e2e_acceptance.py` (two scenarios: waiting-room attendance; Zoom attendance import + no-shows) | **Passed** (2026-10-27). Release tree |
-| A18 | In-place upgrade and rollback | `deploy/upgrade.sh --image …` from the previous release image; rollback by `WEBINAR_IMAGE` | **Passed** `da04cc7` → `3ec60ad` (no schema change, 2026-10-27). Not rerun since; migrations 0012–0017 postdate it. Rollback after a migrating upgrade never exercised |
-| A19 | Live service tests and clippy | `cd live && cargo test`; `cargo clippy` | **90 HTTP + 21 unit pass** on `v0.4.20-pre` (2026-11-19); clippy has no new warnings (4 older ones). Each feature since 0.4.11 was also run on the local preview in a real browser and on the production live server ([validation.md](validation.md)). The full real-browser, cross-browser, attack and load suites last ran 2026-11-01, on the branch merged into 0.4.0-pre |
+| A18 | In-place upgrade and rollback | `deploy/upgrade.sh --image …` from the previous release image; rollback by `WEBINAR_IMAGE` | **Passed** `da04cc7` → `3ec60ad` (no schema change, 2026-10-27). Not rerun since; migrations 0012–0025 postdate it. Rollback after a migrating upgrade never exercised |
+| A19 | Live service tests and clippy | `cd live && cargo test`; `cargo clippy` | **94 HTTP + 24 unit pass** on `e91d6b7` (2026-12-10, with the platform live APIs); earlier 90 HTTP + 21 unit on `v0.4.20-pre` (2026-11-19); clippy has no new warnings (4 older ones). Each feature since 0.4.11 was also run on the local preview in a real browser and on the production live server ([validation.md](validation.md)). The full real-browser, cross-browser, attack and load suites last ran 2026-11-01, on the branch merged into 0.4.0-pre |
 
 ## B. Code fixes required
 
@@ -49,8 +49,8 @@ None is approved by this document. External calls need explicit approval and own
 
 | # | Item | Gap | Needs owner account |
 |---|---|---|---|
-| C1 | Native adapter sandboxes, one per adapter to be enabled (HubSpot, Attio, PostHog, Customer.io, Segment, GA4, Amplitude, Mixpanel, RudderStack, Brevo, Salesforce, Pipedrive, ActiveCampaign, Mailchimp, beehiiv, Resend, Amazon SES); otherwise keep disabled | R11 | Yes |
-| C2 | Stripe test-mode run of the full paid flow, webhooks, refunds, disputes | R12 | Yes (Stripe) |
+| C1 | Native adapter sandboxes, one per adapter to be enabled (HubSpot, Attio, PostHog, Customer.io, Segment, GA4, Amplitude, Mixpanel, RudderStack, Brevo, Salesforce, Pipedrive, ActiveCampaign, Mailchimp, beehiiv, Resend, Amazon SES, PostHog transactional email, Dub); otherwise keep disabled | R11 | Yes |
+| C2 | Stripe test-mode run of the full paid flow, webhooks, refunds, disputes, and of sponsor invoices (send, retry, void, `invoice.*` webhooks) | R12 | Yes (Stripe) |
 | C3 | Hosting sandboxes: Zoom Webinars licence (provisioning and participant report), Wistia, Sequel, Riverside (attach, registrants, attendance) | R13 | Yes |
 | C4 | Real email delivery test to the operator's mailboxes: an SMTP relay, or PostHog transactional email (mandatory for paid tickets and invitations) | R14 | Yes |
 | C5 | Real webhook receiver test over the internet; import the Zapier, Make and n8n recipes on real accounts | R15 | Yes |
@@ -62,6 +62,7 @@ None is approved by this document. External calls need explicit approval and own
 | C11 | Approve a staging host and run launch acceptance ([implementation-guide.md §11.1](implementation-guide.md#111-launch-acceptance-run-on-staging-record-results-in-validationmd)) | §2 | Yes (host) |
 | C12 | Approve a production deployment (`deploy/production/` or `deploy/quickstart/`) and record its first run and each upgrade in [validation.md](validation.md) | §2 | Yes (host) |
 | C13 | Decide package visibility for `ghcr.io/b2b-saas-inc/visioncast` or grant deploy hosts a `read:packages` token, then run a published manifest on a real amd64 host | R24 | Yes (GitHub) |
+| C14 | Luma sync against a test calendar before listing any real occurrence in `LUMA_OCCURRENCE_IDS` ([luma.md](luma.md)) | R30 | Yes (Luma) |
 
 ## D. Operator tasks (target environment)
 
@@ -78,9 +79,9 @@ covers D1, D2, D5, D6, D9, D10, D12 and D13 with scripts and
 | D5 | `RATE_LIMIT_TRUST_X_FORWARDED_FOR` only behind a trusted chain of matching depth | §2 |
 | D6 | Worker process running | §2 |
 | D7 | `WEBHOOK_HOST_ALLOWLIST` for generic webhook receivers, self-hosted RudderStack data planes and n8n hosts, `api.stripe.com`, hosting hosts (native vendor hosts are pinned in code and need no entry unless `NATIVE_VENDOR_HOSTS_IMPLICIT=0`); https `PUBLIC_BASE_URL`; `PUBLIC_EVENT_URL_TEMPLATE` | §2 |
-| D8 | Stripe webhook endpoint with the five events from [tickets.md](tickets.md) | §2 |
+| D8 | Stripe webhook endpoint with the five events from [tickets.md](tickets.md), plus `invoice.paid`, `invoice.voided` and `invoice.marked_uncollectible` if sponsors are billed ([sponsors.md](sponsors.md#billing)) | §2 |
 | D9 | `INTEGRATION_MASTER_KEY` outside backups; scheduled `deploy/backup.sh --encrypt-to …`; restore drill with `deploy/restore.sh` on the target host | §2 |
 | D10 | Cron for `purge_personal_data` | §2 |
-| D11 | Existing deployments: `deploy/upgrade.sh --image <image>` (migrates through 0017, `sync_roles`); marketers to `/studio/` | §2 |
+| D11 | Existing deployments: `deploy/upgrade.sh --image <image>` (migrates through 0025, `sync_roles`); marketers to `/studio/` | §2 |
 | D12 | `manage.py check` on every deploy | §4 |
 | D13 | Pin `WEBINAR_IMAGE` to the exact published tag (or the locally built `<version>-<commit>` tag) in `.env`; never `latest` | §2 |

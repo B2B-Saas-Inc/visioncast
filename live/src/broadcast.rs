@@ -40,6 +40,9 @@ struct Destination {
     masked: String,
     /// Goes out when the session goes live.
     armed: bool,
+    /// Uses the platform account connected on `/admin` instead of a server and key: the session
+    /// makes its own event there when it goes out. See `platforms`.
+    connected: bool,
     /// off, starting, live, failed.
     status: String,
     error: String,
@@ -69,7 +72,7 @@ const CATALOGUE: [Platform; 4] = [
     Platform { id: "x", label: "X", server: "", reusable: true,
         help: "From Media Studio's Producer, under Sources: create an RTMP source near your server. You press Go live there. X may require a paid plan." },
     Platform { id: "linkedin", label: "LinkedIn", server: "", reusable: false,
-        help: "From Live Studio: Prepare to go live, then Get URL. LinkedIn only gives these out one or two hours before a scheduled stream, for that stream. You press Go live there. Your Page or Profile needs LinkedIn Live access." },
+        help: "From Live Studio: Prepare to go live, then Get URL. LinkedIn only gives these out one or two hours before a scheduled stream, for that stream. You press Go live there. Your Page or Profile needs LinkedIn Live access. Or connect a LinkedIn app under Platform accounts and it's all done for you." },
 ];
 
 fn saved(app: &AppState, platform: &str) -> Saved {
@@ -80,8 +83,12 @@ fn default_server(platform: &str) -> &'static str {
     CATALOGUE.iter().find(|p| p.id == platform).map_or("", |p| p.server)
 }
 
-/// The address to send to: server and key, from the session or else what's saved.
-fn full_url(app: &AppState, d: &Destination) -> Option<String> {
+/// The address to send to: server and key, from the session or else what's saved, or the one
+/// the platform gave a connected account's event.
+fn full_url(app: &AppState, room: &str, d: &Destination) -> Option<String> {
+    if d.connected {
+        return crate::platforms::stream_url(app, room, &d.platform);
+    }
     let kept = saved(app, &d.platform);
     let server = [d.server.as_str(), kept.server.as_str(), default_server(&d.platform)].into_iter().find(|s| !s.is_empty())?.to_string();
     let sealed = if d.sealed.is_empty() { &kept.sealed } else { &d.sealed };
@@ -90,6 +97,9 @@ fn full_url(app: &AppState, d: &Destination) -> Option<String> {
 }
 
 fn has_key(app: &AppState, d: &Destination) -> bool {
+    if d.connected {
+        return crate::platforms::is_connected(app, &d.platform);
+    }
     !d.sealed.is_empty() || !saved(app, &d.platform).sealed.is_empty()
 }
 
@@ -100,13 +110,13 @@ fn cipher(app: &AppState) -> ChaCha20Poly1305 {
     ChaCha20Poly1305::new_from_slice(&key).expect("a SHA-256 digest is a valid key")
 }
 
-fn seal(app: &AppState, url: &str) -> String {
+pub(crate) fn seal(app: &AppState, url: &str) -> String {
     let nonce: [u8; 12] = rand::rng().random();
     let body = cipher(app).encrypt(Nonce::from_slice(&nonce), url.as_bytes()).expect("encrypting in memory cannot fail");
     STANDARD.encode([nonce.as_slice(), body.as_slice()].concat())
 }
 
-fn unseal(app: &AppState, sealed: &str) -> Option<String> {
+pub(crate) fn unseal(app: &AppState, sealed: &str) -> Option<String> {
     let raw = STANDARD.decode(sealed).ok()?;
     if raw.len() < 12 {
         return None;
@@ -199,7 +209,8 @@ pub fn status_json(app: &AppState, room: &str) -> ApiResult<Value> {
     let rows: Vec<Value> = destinations(app, room)?
         .iter()
         .filter(|d| has_key(app, d))
-        .map(|d| json!({ "platform": d.platform, "armed": d.armed, "status": if d.status.is_empty() { "off" } else { &d.status }, "error": d.error }))
+        .map(|d| json!({ "platform": d.platform, "armed": d.armed, "status": if d.status.is_empty() { "off" } else { &d.status }, "error": d.error,
+            "connected": d.connected, "link": if d.connected { crate::platforms::watch_link(app, room, &d.platform) } else { None } }))
         .collect();
     Ok(json!(rows))
 }
@@ -217,6 +228,10 @@ pub fn admin_rows(app: &AppState, room: &str) -> ApiResult<Value> {
                 "platform": p.id, "label": p.label, "help": p.help, "server": server, "armed": d.armed,
                 "status": if d.status.is_empty() { "off" } else { &d.status }, "error": d.error,
                 "key": if !d.sealed.is_empty() { "own" } else if !kept.sealed.is_empty() { "saved" } else { "none" },
+                "connectable": crate::platforms::provider(p.id).is_some(),
+                "connected": d.connected,
+                "account": crate::platforms::account(app, p.id),
+                "link": if d.connected { crate::platforms::watch_link(app, room, p.id) } else { None },
             })
         })
         .collect();
@@ -246,6 +261,9 @@ pub struct DestinationIn {
     armed: bool,
     #[serde(default)]
     clear_key: bool,
+    /// Go live through the connected account rather than a server and key.
+    #[serde(default)]
+    connected: bool,
 }
 
 #[derive(Deserialize)]
@@ -259,6 +277,7 @@ fn valid_row(d: &DestinationIn) -> bool {
         && (d.server.is_empty() || valid_url(&d.server))
         && !d.key.chars().any(|c| c.is_whitespace() || c.is_control())
         && d.key.len() <= 512
+        && (!d.connected || crate::platforms::provider(&d.platform).is_some())
 }
 
 /// Saves a session's settings for the platforms named. Changes reach a broadcast that's running
@@ -280,7 +299,11 @@ pub async fn put_destinations(State(app): State<Arc<AppState>>, Path(room): Path
             row.sealed = seal(&app, &d.key);
         }
         row.armed = d.armed;
-        if row.armed && (!has_key(&app, &row) || full_url(&app, &row).is_none()) {
+        row.connected = d.connected;
+        if row.armed && row.connected && !crate::platforms::is_connected(&app, &row.platform) {
+            return Err(ApiError(StatusCode::BAD_REQUEST, "platform_not_connected"));
+        }
+        if row.armed && !row.connected && (!has_key(&app, &row) || full_url(&app, &room, &row).is_none()) {
             return Err(problem(d.platform, "needs a server and a key".into()));
         }
         changes.push(row);
@@ -311,7 +334,7 @@ pub async fn get_saved(State(app): State<Arc<AppState>>) -> Json<Value> {
 }
 
 pub async fn put_saved(State(app): State<Arc<AppState>>, Json(body): Json<DestinationsIn>) -> ApiResult<Json<Value>> {
-    let reusable = |d: &DestinationIn| CATALOGUE.iter().any(|p| p.id == d.platform && p.reusable);
+    let reusable = |d: &DestinationIn| !d.connected && CATALOGUE.iter().any(|p| p.id == d.platform && p.reusable);
     if !body.destinations.iter().all(|d| valid_row(d) && reusable(d)) {
         return Err(ApiError(StatusCode::BAD_REQUEST, "invalid_destination"));
     }
@@ -348,7 +371,15 @@ async fn start_armed(app: &Arc<AppState>, room: &str) -> ApiResult<()> {
     let mut urls = vec![];
     let mut going = vec![];
     for mut d in destinations(app, room)?.into_iter().filter(|d| d.armed) {
-        match full_url(app, &d) {
+        if d.connected {
+            if let Err(message) = crate::platforms::prepare(app, room, &d.platform).await {
+                d.status = "failed".into();
+                d.error = message;
+                save(app, room, &d)?;
+                continue;
+            }
+        }
+        match full_url(app, room, &d) {
             None => {
                 d.status = "failed".into();
                 d.error = "The stream key can't be read. Enter it again in the settings.".into();
@@ -383,6 +414,9 @@ async fn start_armed(app: &Arc<AppState>, room: &str) -> ApiResult<()> {
                 d.status = "failed".into();
                 d.error = "The broadcast couldn't start. The server may be out of capacity.".into();
                 save(app, room, &d)?;
+                if d.connected {
+                    tokio::spawn(crate::platforms::finish(app.clone(), room.to_string(), d.platform.clone()));
+                }
             }
         }
     }
@@ -398,7 +432,14 @@ async fn send_to(app: &Arc<AppState>, room: &str, platform: &str) -> ApiResult<(
         d.status = "failed".into();
         d.error = message.into();
     };
-    let Some(url) = full_url(app, d) else {
+    if d.connected {
+        if let Err(message) = crate::platforms::prepare(app, room, platform).await {
+            fail(d, &message);
+            save(app, room, d)?;
+            return Ok(());
+        }
+    }
+    let Some(url) = full_url(app, room, d) else {
         fail(d, "The stream key can't be read. Enter it again in the settings.");
         save(app, room, d)?;
         return Ok(());
@@ -432,6 +473,9 @@ async fn send_to(app: &Arc<AppState>, room: &str, platform: &str) -> ApiResult<(
         let d = rows.iter_mut().find(|d| d.platform == platform).expect("found above");
         fail(d, "The broadcast couldn't start. The server may be out of capacity.");
         save(app, room, d)?;
+        if d.connected {
+            tokio::spawn(crate::platforms::finish(app.clone(), room.to_string(), platform.to_string()));
+        }
     }
     Ok(())
 }
@@ -444,7 +488,7 @@ async fn stop_sending(app: &Arc<AppState>, room: &str, platform: &str) -> ApiRes
     };
     if let Some(id) = egress_id(app, room)? {
         let result = if others_on {
-            match full_url(app, d) {
+            match full_url(app, room, d) {
                 Some(url) => app.backend.update_broadcast(&id, vec![], vec![url]).await,
                 None => Ok(()),
             }
@@ -458,6 +502,9 @@ async fn stop_sending(app: &Arc<AppState>, room: &str, platform: &str) -> ApiRes
     }
     d.status = "off".into();
     d.error.clear();
+    if d.connected {
+        tokio::spawn(crate::platforms::finish(app.clone(), room.to_string(), platform.to_string()));
+    }
     save(app, room, d)
 }
 
@@ -480,6 +527,14 @@ pub async fn toggle(app: &Arc<AppState>, room: &str, platform: &str, on: bool, l
     tell_crew(app, room)
 }
 
+/// Tells the crew how a connected platform's event is doing, without changing whether it's sending.
+pub async fn note(app: &Arc<AppState>, room: &str, platform: &str, error: &str) -> ApiResult<()> {
+    let Some(mut d) = destinations(app, room)?.into_iter().find(|d| d.platform == platform) else { return Ok(()) };
+    d.error = error.to_string();
+    save(app, room, &d)?;
+    tell_crew(app, room)
+}
+
 /// The session ended: stop everything.
 pub async fn stop(app: &Arc<AppState>, room: &str) {
     if let Ok(Some(id)) = egress_id(app, room) {
@@ -493,6 +548,9 @@ pub async fn stop(app: &Arc<AppState>, room: &str) {
             if d.status == "starting" || d.status == "live" {
                 d.status = "off".into();
                 let _ = save(app, room, &d);
+            }
+            if d.connected {
+                tokio::spawn(crate::platforms::finish(app.clone(), room.to_string(), d.platform.clone()));
             }
         }
     }
@@ -516,6 +574,7 @@ pub async fn on_egress_update(app: &Arc<AppState>, info: &proto::EgressInfo) -> 
     let current = egress_id(app, room)?;
     let is_current = current.as_deref() == Some(info.egress_id.as_str());
     for mut d in destinations(app, room)? {
+        let before = d.status.clone();
         let report = info.stream_results.iter().rev().find(|r| same_destination(&r.url, &d.masked));
         if let Some(r) = report {
             match proto::stream_info::Status::try_from(r.status) {
@@ -537,6 +596,13 @@ pub async fn on_egress_update(app: &Arc<AppState>, info: &proto::EgressInfo) -> 
             }
         }
         save(app, room, &d)?;
+        if d.connected && before != d.status {
+            if d.status == "live" {
+                tokio::spawn(crate::platforms::went_live(app.clone(), room.to_string(), d.platform.clone()));
+            } else if matches!(before.as_str(), "starting" | "live") && matches!(d.status.as_str(), "off" | "failed") {
+                tokio::spawn(crate::platforms::finish(app.clone(), room.to_string(), d.platform.clone()));
+            }
+        }
     }
     if over && is_current {
         app.store.del_doc(room, "broadcast", "egress")?;

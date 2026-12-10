@@ -51,6 +51,17 @@ Only superusers can create or change users, groups and role membership. The Admi
   - Dedupe on `Webinar-Delivery-Id`.
 - **Deletion:** `OutboxMessage.person` is `CASCADE` (migration 0004). Deleting a Person deletes their queued and historical messages, so no personal-data payload outlives the Person row. Erasure (`erase_person`) still marks rather than deletes.
 
+## Sponsors
+
+Details in [sponsors.md](sponsors.md).
+
+- **Tracked links** (`/s/<token>`): the token is random per sponsor on an event, and the redirect goes only to the https link an Editor saved for it (or the sponsor's website), checked as a public https URL on save. Drafts and private events answer 404, so tokens don't reveal unpublished events. Clicks and views are counted per address with a cap, and nothing about the visitor is stored.
+- **Report links** (`/sponsor-report/<token>`): only the token's SHA-256 is stored, and the link is shown once. Unknown, expired and revoked links get the same 404. Pages are `no-store`, `noindex` and `no-referrer`, rate-limited per address, and every leads download is audited.
+- **Leads** are only registrants who ticked a consent whose version matches the sponsors and text they were shown; unverified submissions record nothing, and a later "no" withdraws. Lead consents and the leads export are Administrator-only in the studio and `reporting`-only over the API. CSV cells a spreadsheet would run as a formula are prefixed with `'`.
+- **Private fields** (contact, notes, price, lead-sharing flag) never reach the public API, webhooks or emails, and `config_read` keys get the contact fields as `null`.
+- **SVG logos** are parsed and rebuilt against an allowlist (`webinars/svg.py`): no DOCTYPE or entities, scripts, event handlers, `foreignObject`, embedded images, links, animation or external references. They're served with `nosniff` and a sandboxing CSP. Event covers, card images and the brand logo stay raster.
+- **Invoices** move no money through VisionCast. `paid`, `void` and `uncollectible` are set only by signed Stripe webhooks that match the invoice, mode, currency and amount; refunds are recorded, not made.
+
 ## Your own live server
 
 The LiveKit add-on ([live/README.md](../live/README.md)) runs on a separate server.
@@ -61,6 +72,7 @@ The LiveKit add-on ([live/README.md](../live/README.md)) runs on a separate serv
 * **Taking access away:** credentials last 15 minutes. Removing someone or replacing their link ends their connection and event stream at once, and arrivals and publishing are checked against who's allowed now ([live/README.md](../live/README.md#the-studio)). Attendees get a smaller view of the state than the crew, and guests don't get draft polls, unshared files or moderation.
 * **`/admin`:** per-person accounts with Argon2 password hashes. Sign-ins are limited per address and per place, counted before the check so a burst gets no more guesses, with at most four being checked at once, and the same answer and the same work whether or not the account exists. There's no two-factor sign-in, so put a VPN or SSO proxy in front if you can. Sessions are random tokens, stored only as hashes, in HttpOnly, SameSite=Strict cookies for 8 hours, and removed on sign-out, password change or account removal. Links to set a password or sign in work once and expire. Owners manage people. Activity records who did what, and never a secret.
 * **Stream keys:** encrypted at rest with a key derived from `LIVE_TICKET_KEY`, and never returned by any API or sent to a browser. Changing that key means entering them again. VisionCast doesn't hold them.
+* **Platform accounts** (going live through YouTube's, LinkedIn's or X's own API): each app's client secret and the account's tokens are encrypted like stream keys and never returned or sent to a browser. A sign-in is tied to whoever started it by a random, single-use `state` that expires in 10 minutes (X also uses PKCE), because the `/admin` cookie is SameSite=Strict and isn't sent on the way back from the platform. Links back from a platform are only ever shown if they're `https://`.
 * **Broadcast addresses:** `rtmp://` or `rtmps://` only, refused if they resolve to a private address, because the recorder runs inside your network. `rtmps://` certificates are checked.
 * **Uploads:** only hosts and producers. Stage files are checked by their first bytes and never SVG or HTML. Resources always download as attachments, under a sandboxing CSP. Big files go up in pieces that only their uploader can see or add to; a piece for the wrong place is refused, nothing goes past the size declared at the start, the type is checked when the last piece arrives, and an upload that wouldn't leave 2 GB free is refused before it starts.
 * **Video links:** https only, without credentials in them, and refused if the name resolves to a private address, when added and again when played, because LiveKit's ingress fetches them from inside your network. The room and recorder pages allow video from any https address for this (`media-src https:`), and nothing else from elsewhere.

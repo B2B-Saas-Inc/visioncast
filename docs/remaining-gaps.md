@@ -1,6 +1,6 @@
 # Remaining gaps
 
-What is still open on `0.4.22-pre`, reconciled 2026-11-19. **Everything here needs vendor accounts, an operator's decision, or a real event with real people.** Nothing implemented or already proven is listed; test evidence lives only in [validation.md](validation.md), and the ordered, tickable form of this page is [release-checklist.md](release-checklist.md). Detailed behaviour is owned by [mcp.md](mcp.md), [native-integrations.md](native-integrations.md), [tickets.md](tickets.md), [hosting.md](hosting.md), [kits.md](kits.md) and [operations.md](operations.md); where they disagree with this page on detail, theirs win.
+What is still open on `0.4.24-pre`, reconciled 2026-12-10. **Everything here needs vendor accounts, an operator's decision, or a real event with real people.** Nothing implemented or already proven is listed; test evidence lives only in [validation.md](validation.md), and the ordered, tickable form of this page is [release-checklist.md](release-checklist.md). Detailed behaviour is owned by [mcp.md](mcp.md), [native-integrations.md](native-integrations.md), [tickets.md](tickets.md), [hosting.md](hosting.md), [kits.md](kits.md) and [operations.md](operations.md); where they disagree with this page on detail, theirs win.
 
 ## 1. Release blockers
 
@@ -16,13 +16,14 @@ Must be closed or explicitly accepted by the owner before production use.
 
 | # | Blocker |
 |---|---|
-| R11 | **Native adapters stay disabled** until each is checked in a sandbox the operator approves (any adapter already exercised live is noted in [validation.md](validation.md)): HubSpot (409 on email collision), Attio (`matching_attribute`, list entries), PostHog and Customer.io dedupe, Segment, GA4, Amplitude, Mixpanel, RudderStack (auth ambiguity, regional hosts), Brevo (campaign-eligible contacts under vendor defaults), **Salesforce** (client-credentials token flow unreadable in docs; composite upsert by External ID; `v62.0`), **Pipedrive** (v2 API; rate limits; `due_time` zone; activity dedupe scan limited to 500), **ActiveCampaign** (date custom-field format; regional hosts other than `api-us1.com`; account automations may fire), **Mailchimp** (`<dc>.api.mailchimp.com` form; whether API-created `pending` members get the opt-in mail; unknown merge tags), **beehiiv** (what a create returns for an existing email; tag re-add idempotency; API-key page unreadable), **Resend** (text/html size limits; 409 after a template change), **Amazon SES** (signer proven only against the AWS test vectors; non-ASCII subjects; sandbox/quotas; no idempotency, so a retry after a timeout can send twice). Vendor writes are never recalled; no vendor-side erasure. |
-| R12 | **Stripe test mode** for the full paid flow: Checkout create, `expires_at` minimum, idempotency replay, expire endpoint, all five webhook events, refunds and disputes. Mocked only. |
+| R11 | **Native adapters stay disabled** until each is checked in a sandbox the operator approves (any adapter already exercised live is noted in [validation.md](validation.md)): HubSpot (409 on email collision), Attio (`matching_attribute`, list entries), PostHog and Customer.io dedupe, Segment, GA4, Amplitude, Mixpanel, RudderStack (auth ambiguity, regional hosts), Brevo (campaign-eligible contacts under vendor defaults), **Salesforce** (client-credentials token flow unreadable in docs; composite upsert by External ID; `v62.0`), **Pipedrive** (v2 API; rate limits; `due_time` zone; activity dedupe scan limited to 500), **ActiveCampaign** (date custom-field format; regional hosts other than `api-us1.com`; account automations may fire), **Mailchimp** (`<dc>.api.mailchimp.com` form; whether API-created `pending` members get the opt-in mail; unknown merge tags), **beehiiv** (what a create returns for an existing email; tag re-add idempotency; API-key page unreadable), **Resend** (text/html size limits; 409 after a template change), **Amazon SES** (signer proven only against the AWS test vectors; non-ASCII subjects; sandbox/quotas; no idempotency, so a retry after a timeout can send twice), **PostHog transactional email** (beta at PostHog), **Dub** (lead and sale request shapes; needs a Dub plan with conversion tracking; no workspace used). Vendor writes are never recalled; no vendor-side erasure. |
+| R12 | **Stripe test mode** for the full paid flow: Checkout create, `expires_at` minimum, idempotency replay, expire endpoint, all five ticket webhook events, refunds and disputes. And for **sponsor invoices** ([sponsors.md](sponsors.md#billing)): customer, invoice, item, finalize and send, retries after an unclear answer, void, and the `invoice.paid`, `invoice.voided` and `invoice.marked_uncollectible` webhooks. Mocked only. |
 | R13 | **Hosting provider sandboxes:** Zoom Webinars (create/update/attach **and** `past_webinars/{id}/participants` attendance pull), Wistia, Sequel, Riverside (attach, registrants, attendance: paths are our best reading). **LiveKit (self-hosted)** is covered by the live add-on's own tests against a real LiveKit stack; what it still lacks is in the live add-on section below. |
 | R14 | **Real email delivery** — required, not optional, if paid tickets are sold (mailbox verification) or invitations / room codes are sent: an SMTP relay, or `EMAIL_DELIVERY=posthog` with a PostHog project. Both are mock-tested only in this repository. |
 | R15 | **Real webhook receiver(s)** the owner will use (the receiver contract is verified offline only). The **Zapier, Make and n8n recipes** ran only as a Node simulation on backend-signed fixtures: import each on a real account/instance (Make blueprint structure and n8n node parameter names are the likeliest to need adjustment). |
 | R16 | **Kit compatibility on the owner's real sites.** Fresh-install verification covered WordPress 7.1 / PHP 8.2 (block, shortcode, WP Super Cache, `/blog/` subdirectory), Next 16 self-hosted, SvelteKit 3 / Svelte 5, Astro 7 (behind nginx), Nuxt 4 (behind nginx), a static snippet behind nginx, and the four CMS schemas with vendor packages. **Not verified here:** https hosts other than localhost, CDN caches in front of `/webinar-api`, Vercel route handlers, real Webflow/Framer hosting, paid sessions through a kit, Next 14/15, Nuxt 3, Svelte 4, Astro middleware mode, WordPress multisite. |
 | R17 | **Web calendar deep links** (Google/Outlook/Microsoft 365) against the live services, or accept unverified. |
+| R30 | **Luma sync** ([luma.md](luma.md)) against a test calendar with a calendar API key: event create and update, guest import and asynchronous guest add, and the confirmed cancellation. Offline tests use an in-memory fake calendar only. Off until `LUMA_OCCURRENCE_IDS` names an occurrence. |
 
 ### 1c. Owner policy acceptances
 
@@ -36,7 +37,7 @@ Must be closed or explicitly accepted by the owner before production use.
 | R23 | Residual behaviour in §4. |
 | R27 | Attendance import never runs automatically and never guesses an ambiguous match; a Zoom pull is capped at 50 pages (5,000 participants) and marked incomplete beyond that; no-shows are a separate confirmed step. |
 | R28 | Marketing adapters never subscribe anyone: Mailchimp members default to `transactional` (pending double opt-in needs an explicit acknowledgement; `subscribed` is impossible), ActiveCampaign contacts are never added to lists or automations. **beehiiv is the deliberate exception**: its only record is the subscription, so it subscribes registrants (free tier, welcome email off and no double-opt-in override by default) behind an explicit `subscribe_ack`. Whether the vendor's own automations react to contact or tag changes is the operator's responsibility. |
-| R29 | **Transactional attendee email** (Resend, Amazon SES) is now sent by the platform when such a destination is enabled: confirmation, reminder, new time, cancellation, attended / no-show, recording, follow-up. Plain-text templates with an allowlisted placeholder set, HTML generated from the text, no operator HTML; the join link is the managed room URL, or the provider link only when private links are allowed, else the public event page. This reverses the earlier out-of-scope decision (§6); the ESP-via-webhooks path still works and the operational SMTP for room codes is unchanged. |
+| R29 | **Transactional attendee email** (Resend, Amazon SES, PostHog transactional email) is now sent by the platform when such a destination is enabled: confirmation, reminder, new time, cancellation, attended / no-show, recording, follow-up. Plain-text templates with an allowlisted placeholder set, HTML generated from the text (the confirmation has a designed layout), no operator HTML; the join link is the managed room URL, or the provider link only when private links are allowed, else the public event page. This reverses the earlier out-of-scope decision (§6); the ESP-via-webhooks path still works and the operational SMTP for room codes is unchanged. |
 
 ## 2. Operational gates (target environment; operator/owner)
 
@@ -55,9 +56,12 @@ Must be closed or explicitly accepted by the owner before production use.
   Domain, ActiveCampaign account host, Mailchimp data center and RudderStack data plane),
   Stripe and hosting hosts; https `PUBLIC_BASE_URL`; `PUBLIC_EVENT_URL_TEMPLATE`;
   `manage.py check` on every deploy.
-- Stripe webhook endpoint registered with the five events in [tickets.md](tickets.md).
+- Stripe webhook endpoint registered with the five events in [tickets.md](tickets.md), plus the
+  three `invoice.*` events if sponsors are billed ([sponsors.md](sponsors.md#billing)).
+- If Luma sync is used: `LUMA_*` in the environment and a scheduled `sync_luma` per approved
+  occurrence, after a first supervised run ([luma.md](luma.md)).
 - Cron for `purge_personal_data` (now also blanks attendance-import rows).
-- Existing deployments: `deploy/upgrade.sh --image <image>` (backup, `migrate` through 0017,
+- Existing deployments: `deploy/upgrade.sh --image <image>` (backup, `migrate` through 0025,
   restart, `sync_roles`, health); with the `deploy/production/` layout, `update.sh`.
 - Launch acceptance in [implementation-guide.md §11.1](implementation-guide.md#111-launch-acceptance-run-on-staging-record-results-in-validationmd) on staging.
 
@@ -109,7 +113,7 @@ Committed scope for this release is closed. Still **not** built:
   optional `live/` add-on does this on its own server (section on it below). In the core app,
   check-in and imported attendance measure admission or provider-reported presence, not viewing.
 - SMS sending (consent evidence only). Attendee email is **no longer** out of scope: it is sent
-  only when a Resend or SES destination is enabled (R29); otherwise the ESP sends it from
+  only when a Resend, SES or PostHog transactional email destination is enabled (R29); otherwise the ESP sends it from
   webhooks as before.
 - Cross-device recognition and account recovery ([security.md](security.md)).
 - Multi-tenancy.
@@ -124,6 +128,7 @@ Released in 0.4.0-pre. Tested on a real LiveKit stack in real browsers, on one m
 - People on networks that only allow port 443: `live/tests/turn/check.cjs` against your server (a TURN relay over TLS on 443 through Traefik, with LiveKit's credentials).
 - A real session with real attendees.
 - A real stream to YouTube, Meta, X and LinkedIn. So far only a local RTMP server has received one, over RTMP and RTMPS.
+- Going live through YouTube's, LinkedIn's and X's own APIs (Platform accounts at `/admin`). Each needs the deployer's own app approved by that platform (LinkedIn's Live Events API and X's Livestream API are gated), and so far has run only against a fake platform in the live service's tests.
 - Amazon S3. DigitalOcean Spaces has taken recordings and speakers' own copies (in multipart uploads), served them on signed links, and had them listed and deleted, in production; a strict local S3-compatible server has taken captions as well.
 - A load test on your own server: `live/tests/load/run.sh`. So far, on a laptop sharing its CPU with the load: 1,000 event streams and 100 simulated media viewers ([validation.md](validation.md)). No real browsers at that scale, and no recording under load.
 - Safari itself, and real phones. So far: Playwright's WebKit build, including screen sharing, and phone screens in desktop browsers. Publishing a camera or microphone from Safari, and a transparent WebM graphic on a Safari viewer's screen, haven't been checked.

@@ -64,6 +64,8 @@ pub struct Config {
     pub recording: Option<RecordingStorage>,
     /// The recording's video bitrate in kbps: 1080p30 H.264 High, with 256 kbps AAC.
     pub recording_video_kbps: i32,
+    /// Sends every platform API call (YouTube, LinkedIn, X) to this origin instead. Tests only.
+    pub platform_api_base: Option<String>,
 }
 
 fn required(name: &str) -> Result<String, String> {
@@ -152,6 +154,7 @@ impl Config {
             db_path: env::var("LIVE_DB_PATH").unwrap_or_else(|_| "/data/live.sqlite3".to_string()),
             retention_days,
             recording,
+            platform_api_base: env::var("LIVE_PLATFORM_API_BASE").ok().filter(|v| !v.is_empty()),
             recording_video_kbps: env::var("LIVE_RECORDING_VIDEO_KBPS").ok().and_then(|v| v.parse().ok()).filter(|k| (2000..=50000).contains(k)).unwrap_or(12000),
         })
     }

@@ -57,6 +57,8 @@
   var MESSAGES = {
     invalid_destination: "Check the server: it has to start rtmp:// or rtmps://. A platform that's turned on needs a server and a key.",
     invalid_input: "Check what you entered and try again.",
+    platform_not_connected: "Connect that platform's account under Platform accounts first, or use a stream key.",
+    app_not_set: "Enter the app's client ID and secret and save them first.",
     file_type_not_allowed: "Use a PNG.",
     file_too_large: "That file is over 2 MB.",
     on_air: "It's live now. End it in the room first.",
@@ -90,7 +92,7 @@
   }
 
   function go(page) {
-    ["sessions", "session", "brand", "keys", "accounts", "activity", "me"].forEach(function (name) { show($("page-" + name), name === page); });
+    ["sessions", "session", "brand", "keys", "platforms", "accounts", "activity", "me"].forEach(function (name) { show($("page-" + name), name === page); });
     document.querySelectorAll("[data-page]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.page === page || (page === "session" && b.dataset.page === "sessions"))); });
     show($("admin-error"), false);
     show($("admin-saved"), false);
@@ -146,10 +148,19 @@
         var server = h("input", { name: row.platform + "-server", value: row.server, placeholder: "rtmps://", spellcheck: "false" });
         var key = h("input", { type: "password", autocomplete: "off", name: row.platform + "-key", placeholder: row.key === "none" ? "Stream key" : "Leave empty to keep it" });
         var label = { own: "Set for this session", saved: "Using your saved key", none: "Not set" }[row.key];
-        var fields = h("div", { class: "dest-fields" }, h("p", { class: "muted small", text: row.help }),
+        var viaAccount = h("input", { type: "checkbox", name: row.platform + "-connected", checked: row.connected });
+        var keyFields = h("div", {}, h("p", { class: "muted small", text: row.help }),
           h("label", { text: "Server" }), server,
-          h("label", {}, document.createTextNode("Stream key "), h("span", { class: "muted small", text: "(" + label + ")" })), key,
+          h("label", {}, document.createTextNode("Stream key "), h("span", { class: "muted small", text: "(" + label + ")" })), key);
+        var fields = h("div", { class: "dest-fields" },
+          row.connectable && (row.account || row.connected) ? h("label", { class: "check" }, viaAccount,
+            document.createTextNode(" Go live through the connected account" + (row.account ? " (" + row.account + ")" : ", which isn't connected now")),
+            h("span", { class: "muted small", text: ". The session makes its own event there, publishes it once the stream arrives and ends it afterwards." })) : null,
+          keyFields,
+          row.link ? h("p", { class: "small" }, h("a", { href: row.link, target: "_blank", rel: "noopener noreferrer", text: "Watch on " + row.label })) : null,
           row.error ? h("p", { class: "error small", text: row.error }) : null);
+        show(keyFields, !row.connected);
+        viaAccount.addEventListener("change", function () { show(keyFields, !viaAccount.checked); });
         show(fields, row.armed);
         on.addEventListener("change", function () { show(fields, on.checked); });
         form.appendChild(h("div", { class: "dest", "data-dest": row.platform },
@@ -159,7 +170,8 @@
       form.addEventListener("submit", function (event) {
         event.preventDefault();
         var rows = d.destinations.map(function (row) {
-          return { platform: row.platform, armed: form.elements[row.platform + "-armed"].checked, server: form.elements[row.platform + "-server"].value.trim(), key: form.elements[row.platform + "-key"].value.trim() };
+          var viaAccount = form.elements[row.platform + "-connected"];
+          return { platform: row.platform, armed: form.elements[row.platform + "-armed"].checked, server: form.elements[row.platform + "-server"].value.trim(), key: form.elements[row.platform + "-key"].value.trim(), connected: !!(viaAccount && viaAccount.checked) };
         });
         api("/rooms/" + encodeURIComponent(id) + "/destinations", "PUT", { destinations: rows }).then(function () { session(id); saved("Saved. Turned-on platforms start when you go live."); }).catch(fail);
       });
@@ -540,10 +552,76 @@
     }).catch(fail);
   }
 
+  var LINKEDIN_REGIONS = ["WEST_US", "EAST_US_NORTH", "EAST_US_SOUTH", "CENTRAL_US", "SOUTH_CENTRAL_US", "SOUTH_AMERICA", "NORTH_EUROPE", "WEST_EUROPE"];
+  var CONNECT_OUTCOMES = {
+    connected: ["ok", "Connected."],
+    declined: ["error", "The sign-in was cancelled at the platform, so nothing changed."],
+    expired: ["error", "That sign-in took too long or was already used. Press Connect again."],
+    failed: ["error", "The platform didn't accept the sign-in. Check the client ID, secret and redirect URL, and that the app has the API access it needs."]
+  };
+  function select(name, options, value) {
+    var node = h("select", { name: name });
+    options.forEach(function (o) { node.appendChild(h("option", { value: o[0], text: o[1], selected: o[0] === value })); });
+    return node;
+  }
+  function platformBox(p) {
+    var form = h("form", { "data-platform": p.platform });
+    var extra = [];
+    if (p.platform === "youtube") {
+      extra.push(h("label", { text: "Who can watch" }), select("privacy", [["public", "Public"], ["unlisted", "Unlisted"], ["private", "Private"]], p.privacy));
+    }
+    if (p.platform === "linkedin") {
+      extra.push(h("label", { text: "Go live as" }), select("target", [["member", "A member, on their profile"], ["organization", "A Page, as its admin"]], p.target));
+      if (p.target === "organization" && p.owners.length) {
+        extra.push(h("label", { text: "Page" }), select("owner", p.owners.map(function (o) { return [o.urn, o.name]; }), p.owner || p.owners[0].urn));
+      }
+      extra.push(h("label", { text: "Ingest region" }), select("region", LINKEDIN_REGIONS.map(function (r) { return [r, r.replace(/_/g, " ").toLowerCase()]; }), p.region || "WEST_US"));
+    }
+    if (p.platform === "x") {
+      extra.push(h("label", { text: "Ingest region" }), h("input", { name: "region", value: p.region, placeholder: "us-west-1", spellcheck: "false" }));
+    }
+    form.appendChild(h("p", { class: "muted small", text: p.help }));
+    form.appendChild(copyable("Redirect URL", p.redirectUri));
+    form.appendChild(h("p", { class: "muted small", text: "Add this redirect URL to the app at the platform." }));
+    form.appendChild(h("label", { text: "Client ID" }));
+    form.appendChild(h("input", { name: "clientId", value: p.clientId, autocomplete: "off", spellcheck: "false" }));
+    form.appendChild(h("label", {}, document.createTextNode("Client secret "), h("span", { class: "muted small", text: p.secretSet ? "(Saved)" : "(Not set)" })));
+    form.appendChild(h("input", { type: "password", name: "clientSecret", autocomplete: "off", placeholder: p.secretSet ? "Leave empty to keep it" : "Client secret" }));
+    extra.forEach(function (node) { form.appendChild(node); });
+    form.appendChild(h("button", { class: "btn btn-primary-inline", type: "submit", text: "Save" }));
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var value = function (name) { var el = form.elements[name]; return el ? el.value.trim() : ""; };
+      api("/platforms/" + p.platform, "PUT", { clientId: value("clientId"), clientSecret: value("clientSecret"), privacy: value("privacy"), target: value("target"), owner: value("owner"), region: value("region") })
+        .then(function (r) { platforms(); saved(r.connected ? "Saved." : "Saved. Now connect the account."); }).catch(fail);
+    });
+    var status = h("div", { class: "file" },
+      h("div", {}, h("strong", { text: p.connected ? "Connected" : "Not connected" }), p.account ? h("div", { class: "muted small", text: p.account }) : null),
+      h("div", { class: "acts" },
+        h("button", { class: "mini", type: "button", text: p.connected ? "Connect again" : "Connect", disabled: !(p.clientId && p.secretSet), onclick: function () {
+          api("/platforms/" + p.platform + "/connect", "POST").then(function (r) { window.location.href = r.url; }).catch(fail);
+        } }),
+        p.connected ? armed("Disconnect", function () { api("/platforms/" + p.platform + "/disconnect", "POST").then(function () { platforms(); saved("Disconnected. Sessions using it need a stream key instead."); }).catch(fail); }, "danger") : null));
+    return h("div", { class: "box admin-box", "data-platform-box": p.platform }, h("h3", { text: p.label }), status, form);
+  }
+  function platforms(outcome) {
+    go("platforms");
+    api("/platforms").then(function (d) {
+      var page = $("page-platforms");
+      page.textContent = "";
+      page.appendChild(h("div", { class: "box admin-box" }, h("h2", { text: "Platform accounts" }),
+        h("p", { class: "muted", text: "Optional, instead of pasting stream keys. Register your own app with YouTube, LinkedIn or X and get its live streaming API approved there yourself; this project doesn't come with access. Enter the app's client ID and secret here and connect the channel, profile, Page or account once. Then turn the platform on for a session with \"Go live through the connected account\": the session makes its own event there, publishes it once the stream arrives and ends it afterwards." })));
+      d.platforms.forEach(function (p) { page.appendChild(platformBox(p)); });
+      var shown = outcome && CONNECT_OUTCOMES[outcome];
+      if (shown && shown[0] === "ok") { saved(shown[1]); }
+      else if (shown) { $("admin-error").textContent = shown[1]; show($("admin-error"), true); }
+    }).catch(fail);
+  }
+
   document.querySelectorAll("[data-page]").forEach(function (b) {
     b.addEventListener("click", function () {
       window.location.hash = "";
-      ({ sessions: sessions, brand: brand, keys: keys, accounts: accounts, activity: activity, me: me })[b.dataset.page]();
+      ({ sessions: sessions, brand: brand, keys: keys, platforms: platforms, accounts: accounts, activity: activity, me: me })[b.dataset.page]();
     });
   });
   $("sign-out").addEventListener("click", function () {
@@ -560,7 +638,9 @@
     publicUrl = d.publicUrl;
     show($("main"), true);
     var wanted = window.location.hash.slice(1);
-    if (wanted) { session(wanted); } else { sessions(); }
+    var back = /^platforms-[a-z]+-([a-z]+)$/.exec(wanted);
+    if (back) { window.location.hash = ""; platforms(back[1]); }
+    else if (wanted) { session(wanted); } else { sessions(); }
   }).catch(function (err) {
     if (err.message === "signed out") { return; }
     show($("main"), true);

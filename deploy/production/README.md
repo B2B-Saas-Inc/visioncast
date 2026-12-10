@@ -145,7 +145,8 @@ manager or pipe them straight into the consumer (`… | vercel env add VISIONCAS
    must be in `WEBHOOK_HOST_ALLOWLIST` (`bootstrap.sh --webhook-host-allowlist a,b,c --steps env,compose`).
 7. Stripe (if used): account and prices in the studio, webhook endpoint
    `https://events.example.com/api/v1/payments/stripe/webhook` with the five events listed in
-   `docs/tickets.md` (checklist D8).
+   `docs/tickets.md`, plus the three `invoice.*` events if you bill sponsors (`docs/sponsors.md`,
+   checklist D8).
 8. Launch acceptance: `docs/implementation-guide.md` §11.1; record results in `docs/validation.md`.
 
 ## Day-2 operations
