@@ -52,6 +52,7 @@ from webinars.services import FormErrors
 from webinars.studio.access import can, forbidden, no_store, render, studio_view
 from webinars.studio.forms_content import TopicForm
 from webinars.studio.views_linkedin import session_panel
+from webinars.studio.views_luma import session_panel as luma_panel
 
 COMMON_TIMEZONES = [
     "America/Los_Angeles",
@@ -815,6 +816,7 @@ def _render_session(request, occ, *, values=None, errors=None, status=200):
             "can_delete": can(user, "webinars.delete_occurrence"),
             "delete_problem": services.occurrence_delete_problem(occ),
             "linkedin": session_panel(occ, user),
+            "luma": luma_panel(occ, user),
         },
         status=status,
     )

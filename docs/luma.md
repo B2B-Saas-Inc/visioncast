@@ -1,6 +1,16 @@
 # Sync a VisionCast occurrence with Luma
 
-VisionCast owns event details; guests can join on either side. Each enabled VisionCast occurrence gets its own Luma event, including each date of a recurring series. The integration starts **off**. It polls when the `sync_luma` management command runs; there is no webhook, installed schedule, or dependency on Luma in the registration request path.
+VisionCast owns event details; guests can join on either side. Each enabled VisionCast occurrence gets its own Luma event, including each date of a recurring series. The integration starts **off**. It syncs when someone chooses **Sync now** in the studio or the `sync_luma` management command runs; there is no webhook, installed schedule, or dependency on Luma in the registration request path.
+
+## Set up in the studio
+
+1. An Administrator opens **Connect › Luma**, enters the calendar ID (`cal-…`) and a calendar API key, and saves. The key is encrypted with `INTEGRATION_MASTER_KEY`, never shown again, and a new calendar ID needs its own key. Organization-wide keys are not supported.
+2. **Check connection** asks Luma which calendar the key belongs to. It changes nothing on Luma.
+3. On a session's page, the **Luma event** panel offers **Sync to Luma**. That switches the session on and runs the first sync: it creates the Luma event and exchanges guests. **Sync now** runs it again; **Stop syncing** switches it off and leaves the Luma event and its guests in place. Editors and Administrators can do this; Analysts only see it.
+4. The panel and the Luma settings page show each session's last result or error. If a run is interrupted, the session is locked until an Administrator checks Luma and chooses **Unlock**.
+5. After a session is cancelled in VisionCast, the panel asks for the Luma event ID before cancelling it on Luma.
+
+The `LUMA_API_KEY`, `LUMA_CALENDAR_ID` and `LUMA_OCCURRENCE_IDS` settings below still work. A calendar saved in the studio takes their place; sessions listed in `LUMA_OCCURRENCE_IDS` stay switched on alongside those switched on in the studio.
 
 ## Try it without a key
 

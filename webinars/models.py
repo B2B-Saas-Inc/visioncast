@@ -1466,14 +1466,34 @@ class StudioPreference(models.Model):
         return f"Preferences of {self.user_id}"
 
 
+class LumaCalendar(TimestampedModel):
+    """The Luma calendar this deployment syncs with (webinars/luma.py, docs/luma.md).
+
+    One row, set in the studio under Connect > Luma. The API key is Fernet-encrypted with
+    INTEGRATION_MASTER_KEY, set-only and never rendered. Without a row, the LUMA_* settings apply.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    calendar_id = models.CharField(max_length=128, blank=True)
+    api_key_encrypted = models.TextField(blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+    check_result = models.CharField(max_length=300, blank=True)
+
+
 class LumaEventLink(models.Model):
     """One remote event per occurrence; a crashed run must be reconciled before retry."""
     occurrence = models.OneToOneField(Occurrence, on_delete=models.PROTECT, primary_key=True)
-    calendar_id = models.CharField(max_length=128)
+    # Blank until the first live run, which records the calendar the event was created on.
+    calendar_id = models.CharField(max_length=128, blank=True)
     event_id = models.CharField(max_length=128, unique=True, null=True)
     details_hash = models.CharField(max_length=64, blank=True)
     busy = models.BooleanField(default=False)
     cancelled = models.BooleanField(default=False)
+    # Opted in from the session page. Turning it off keeps the Luma event and its guests.
+    enabled = models.BooleanField(default=True)
+    synced_at = models.DateTimeField(null=True, blank=True)
+    last_result = models.CharField(max_length=300, blank=True)
+    last_error = models.CharField(max_length=300, blank=True)
 
 
 class LumaGuestLink(models.Model):

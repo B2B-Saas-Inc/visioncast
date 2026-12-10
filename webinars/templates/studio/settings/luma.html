@@ -1,0 +1,84 @@
+{% extends "studio/base.html" %}
+{% block title %}Luma{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Luma</h1>
+    <p class="lede">Mirror chosen sessions to your Luma calendar. Each session gets its own Luma event, and people who register on either side end up on both guest lists.</p>
+  </div>
+</div>
+
+{% if errors.items %}
+<div class="callout callout-warn" role="alert">
+  <p>Please fix the following:</p>
+  <ul>{% for k, msg in errors.items %}<li>{{ msg }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if source == "environment" %}
+<div class="callout" role="note"><p>This server is using the calendar from its environment settings (<code>LUMA_CALENDAR_ID</code>, <code>LUMA_API_KEY</code>){% if env_sessions %} and syncs {{ env_sessions }} session{{ env_sessions|pluralize }} listed in <code>LUMA_OCCURRENCE_IDS</code>{% endif %}. Saving a calendar here takes its place.</p></div>
+{% endif %}
+
+<div class="layout-split">
+<div class="stack">
+<form method="post" action="{% url 'studio:luma' %}" novalidate>
+  {% csrf_token %}
+  <section class="panel">
+    <div class="panel-head"><h2>Your Luma calendar</h2>{% if ready %}<span class="badge badge-success">Set up</span>{% else %}<span class="badge badge-warn">Not set up</span>{% endif %}</div>
+    <div class="panel-body">
+      <div class="field">
+        <label class="label" for="f-calendar">Calendar ID</label>
+        <input class="input" id="f-calendar" name="calendar_id" value="{{ calendar_id }}" maxlength="128" spellcheck="false" autocomplete="off" placeholder="cal-…"{% if errors.calendar_id %} aria-invalid="true"{% endif %}>
+        <p class="help">Starts with <code>cal-</code>. It identifies the calendar the API key was created for.</p>
+      </div>
+      <div class="field">
+        <label class="label" for="f-key">API key {% if key_set %}<span class="badge badge-success">Set</span>{% else %}<span class="badge badge-warn">Not set</span>{% endif %}</label>
+        <input class="input" type="password" autocomplete="off" spellcheck="false" id="f-key" name="api_key"{% if errors.api_key %} aria-invalid="true"{% endif %}>
+        <p class="help">A key for this calendar, not an organization-wide one. Encrypted and never shown again. Leave empty to keep the stored key.</p>
+      </div>
+    </div>
+  </section>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Save</button></div>
+</form>
+
+<section class="panel" aria-labelledby="luma-sessions">
+  <div class="panel-head"><h2 id="luma-sessions">Sessions syncing to Luma</h2></div>
+  <div class="panel-body">
+    {% if links %}
+    <ul class="stack-sm">
+      {% for link in links %}
+      <li><a href="{% url 'studio:session' link.pk %}">{{ link.occurrence.event.public_title }}</a> · {{ link.occurrence.starts_at|date:"j M Y, H:i" }} UTC ·
+        {% if link.cancelled %}cancelled on Luma{% elif link.busy %}interrupted, needs a check{% elif link.event_id %}on Luma{% else %}not synced yet{% endif %}
+        {% if link.last_error %}<span class="small muted">({{ link.last_error }})</span>{% elif link.synced_at %}<span class="small muted">(synced {{ link.synced_at|date:"j M, H:i" }} UTC)</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="help">None yet. Open a session and choose <strong>Sync to Luma</strong> in its Luma panel.</p>
+    {% endif %}
+  </div>
+</section>
+</div>
+
+<aside class="stack">
+  <section class="panel">
+    <div class="panel-head"><h2>Connection</h2></div>
+    <div class="panel-body">
+      {% if row.check_result %}<p class="small">{{ row.check_result }}{% if row.checked_at %} <span class="muted">({{ row.checked_at|date:"j M Y, H:i" }} UTC)</span>{% endif %}</p>{% endif %}
+      <p class="help">Checks which calendar the key belongs to. It changes nothing on Luma.</p>
+      <form method="post" action="{% url 'studio:luma-check' %}">{% csrf_token %}<button class="btn btn-teal btn-sm" type="submit"{% if not ready %} disabled{% endif %}>Check connection</button></form>
+      {% if key_set or row.calendar_id %}
+      <form method="post" action="{% url 'studio:luma-remove' %}" style="margin-top:var(--s-3)">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Remove calendar and key</button></form>
+      {% endif %}
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>What syncs</h2></div>
+    <div class="panel-body stack-sm">
+      <p class="help">VisionCast owns the event: title, summary, time, visibility and the waiting-room link go to Luma. Edits made on Luma aren't brought back.</p>
+      <p class="help">Approved Luma guests are registered here, and people who register here are added on Luma without a Luma email. Pending, waitlisted and declined guests aren't changed.</p>
+      <p class="help">Only free sessions without a seat limit. Sync runs when you choose Sync now, or from <code>manage.py sync_luma</code> on a schedule.</p>
+      <p class="small">Guide: docs/luma.md in the repository.</p>
+    </div>
+  </section>
+</aside>
+</div>
+{% endblock %}
