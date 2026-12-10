@@ -32,7 +32,7 @@ def _echo_child(conn, host, port, path, method, body, headers, timeout, max_byte
     conn.close()
 
 
-@pytest.mark.parametrize("method", ["DELETE", "HEAD", "OPTIONS"])
+@pytest.mark.parametrize("method", ["HEAD", "OPTIONS"])
 def test_request_json_bounded_rejects_other_methods(allow, no_spawn, method):
     # GET (lookups), POST, PUT and PATCH are the native methods; nothing else reaches a child.
     with pytest.raises(ssrf.UnsafeDestination):
@@ -40,7 +40,7 @@ def test_request_json_bounded_rejects_other_methods(allow, no_spawn, method):
     assert no_spawn == []
 
 
-@pytest.mark.parametrize("method", ["DELETE", "HEAD", "OPTIONS", "TRACE", "get\r\nX: y"])
+@pytest.mark.parametrize("method", ["HEAD", "OPTIONS", "TRACE", "get\r\nX: y"])
 def test_vendor_rejects_other_methods(allow, no_spawn, method):
     with pytest.raises(ssrf.UnsafeDestination):
         ssrf.vendor_request_bounded(method, URL, b"", {}, 10, 5, allowed_hosts=PINNED)

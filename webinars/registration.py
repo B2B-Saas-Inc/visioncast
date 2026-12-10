@@ -511,7 +511,17 @@ def build_response_body(occ):
             "uid": occ.ics_uid,
             "sequence": occ.ics_sequence,
         },
+        **_share_block(event),
     }
+
+
+def _share_block(event):
+    """``{"share": {"linkedinUrl"}}`` when Share on LinkedIn is on (docs/linkedin.md), else ``{}``."""
+    from webinars import linkedin
+
+    if not linkedin.share_enabled():
+        return {}
+    return {"share": {"linkedinUrl": linkedin.share_button_url(event)}}
 
 
 def _unverified_result(occ, capability):

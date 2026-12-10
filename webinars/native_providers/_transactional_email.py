@@ -425,25 +425,43 @@ def web_calendar_links(event, occ, join):
 
 
 def share_block(event):
-    """``{"url", "label", "message"}`` from ``event.share`` when its URL is a public https URL."""
+    """``{"url", "label", "message", "linkedin"}`` from ``event.share`` when its URL is a public https
+    URL. With Share on LinkedIn on (docs/linkedin.md), ``linkedin`` is the "Share on LinkedIn" link,
+    and the block is shown for the event page even when the event has no share page."""
     from webinars.models import DEFAULT_SHARE_LABEL
 
     share = event.get("share") if isinstance(event.get("share"), dict) else {}
     url = _public_url(share.get("url"))
-    if not url:
+    linkedin = _linkedin_share_url(event)
+    if not url and not linkedin:
         return None
     return {
         "url": url,
         "label": _clean_text(share.get("label"), 60) or DEFAULT_SHARE_LABEL,
         "message": _clean_text(share.get("message"), 200),
+        "linkedin": linkedin,
     }
+
+
+def _linkedin_share_url(event):
+    from webinars import linkedin
+    from webinars.models import Event as EventModel
+
+    slug = event.get("slug")
+    if not isinstance(slug, str) or not slug or not linkedin.share_enabled():
+        return None
+    return _public_url(linkedin.share_button_url(EventModel(slug=slug)))
 
 
 def _share_text(share):
     if not share:
         return ""
-    line = f"{share['label']}: {share['url']}"
-    return f"{share['message']}\n{line}" if share["message"] else line
+    lines = [share["message"]] if share["message"] else []
+    if share["url"]:
+        lines.append(f"{share['label']}: {share['url']}")
+    if share.get("linkedin"):
+        lines.append(f"Share on LinkedIn: {share['linkedin']}")
+    return "\n".join(lines)
 
 
 def _email_logo(item):

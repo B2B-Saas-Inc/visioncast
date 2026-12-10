@@ -1,7 +1,7 @@
 from django.urls import path
 
 from webinars.studio import views_settings as v
-from webinars.studio import views_tracking
+from webinars.studio import views_linkedin, views_tracking
 
 urlpatterns = [
     path("tracking/", views_tracking.tracking, name="tracking"),
@@ -26,4 +26,9 @@ urlpatterns = [
     path("mailbox/", v.mailbox, name="mailbox"),
     path("mailbox/<int:pk>/", v.mailbox_message, name="mailbox-message"),
     path("account/", v.account, name="account"),
+    path("linkedin/", views_linkedin.settings_page, name="linkedin"),
+    path("linkedin/connect", views_linkedin.connect, name="linkedin-connect"),
+    path("linkedin/disconnect", views_linkedin.disconnect, name="linkedin-disconnect"),
+    path("linkedin/sync", views_linkedin.sync_now, name="linkedin-sync"),
+    path("sessions/<uuid:pk>/linkedin", views_linkedin.session_linkedin, name="session-linkedin"),
 ]

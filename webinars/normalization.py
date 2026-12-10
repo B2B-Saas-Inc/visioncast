@@ -14,7 +14,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-CANONICAL_FIELDS = ["email", "phone", "firstName", "lastName", "name", "company", "jobTitle", "companySize"]
+CANONICAL_FIELDS = ["email", "phone", "firstName", "lastName", "name", "company", "jobTitle", "companySize", "linkedinUrl"]
 
 CANONICAL_TO_MODEL = {
     "email": "email",
@@ -25,6 +25,7 @@ CANONICAL_TO_MODEL = {
     "company": "company",
     "jobTitle": "job_title",
     "companySize": "company_size",
+    "linkedinUrl": "linkedin_url",
 }
 
 COMMON_ALIASES = {
@@ -36,6 +37,8 @@ COMMON_ALIASES = {
     "phone_number": "phone",
     "full_name": "name",
     "company_name": "company",
+    "linkedin_url": "linkedinUrl",
+    "linkedin": "linkedinUrl",
 }
 
 # Maximum lengths mirror the Person model columns.
@@ -48,6 +51,7 @@ MAX_LENGTHS = {
     "company": 300,
     "jobTitle": 300,
     "companySize": 64,
+    "linkedinUrl": 300,
 }
 
 CUSTOM_PREFIX = "custom."
@@ -229,6 +233,25 @@ def _normalize_text(canonical, value):
     return value
 
 
+_LINKEDIN_URL_RE = re.compile(
+    r"^(?:https?://)?(?:[a-z]{2,3}\.|www\.)?linkedin\.com/in/([A-Za-z0-9_%-]{3,100})/?(?:[?#].*)?$", re.IGNORECASE
+)
+
+
+def normalize_linkedin_url(raw):
+    """A LinkedIn member profile URL as ``https://www.linkedin.com/in/<handle>/``.
+
+    Accepts the forms people paste (with or without scheme, ``www`` or a country subdomain,
+    trailing slash, query or fragment). Anything else, including company pages, is rejected."""
+    value = raw.strip()
+    if _has_control_chars(value) or len(value) > 1000:
+        raise FieldError("Enter your LinkedIn profile URL, like https://www.linkedin.com/in/your-name/.")
+    match = _LINKEDIN_URL_RE.match(value)
+    if match is None:
+        raise FieldError("Enter your LinkedIn profile URL, like https://www.linkedin.com/in/your-name/.")
+    return f"https://www.linkedin.com/in/{match.group(1)}/"
+
+
 def _resolve_key(key, form_mapping):
     if key in CANONICAL_FIELDS:
         return key
@@ -283,6 +306,8 @@ def normalize_submission(profile, custom, form):
                 value = normalize_email(raw)
             elif canonical == "phone":
                 value = normalize_phone(raw, region)
+            elif canonical == "linkedinUrl":
+                value = normalize_linkedin_url(raw)
             else:
                 value = _normalize_text(canonical, raw)
         except FieldError as exc:

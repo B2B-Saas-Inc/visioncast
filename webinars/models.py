@@ -358,6 +358,8 @@ class Person(TimestampedModel):
     company = models.CharField(max_length=300, blank=True)
     job_title = models.CharField(max_length=300, blank=True)
     company_size = models.CharField(max_length=64, blank=True)
+    # Public profile URL, normalised to https://www.linkedin.com/in/<handle>/ (normalization).
+    linkedin_url = models.CharField(max_length=300, blank=True)
     custom_fields = models.JSONField(default=dict, blank=True)
     erased_at = models.DateTimeField(null=True, blank=True)
 
@@ -1482,3 +1484,101 @@ class LumaGuestLink(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["event_link", "guest_id"], name="uniq_luma_guest")]
+
+
+LINKEDIN_DEFAULT_API_VERSION = "202611"
+LINKEDIN_DEFAULT_ORG_SCOPES = "r_events rw_events w_organization_social r_marketing_leadgen_automation"
+
+
+class LinkedInApp(TimestampedModel):
+    """The deployer's own LinkedIn developer app for the "Events" integration (webinars/linkedin.py).
+
+    One row. The client secret and OAuth tokens are Fernet-encrypted with INTEGRATION_MASTER_KEY,
+    set-only and never rendered. Each feature is off until switched on in the studio.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    client_id = models.CharField(max_length=128, blank=True)
+    client_secret_encrypted = models.TextField(blank=True)
+    # The company page (``urn:li:organization:<id>``) that organizes events and owns their lead forms.
+    organization_id = models.CharField(max_length=20, blank=True)
+    api_version = models.CharField(max_length=6, default=LINKEDIN_DEFAULT_API_VERSION)
+    org_scopes = models.CharField(max_length=500, default=LINKEDIN_DEFAULT_ORG_SCOPES)
+    # Required by LinkedIn to attach its registration (lead gen) form to an event.
+    privacy_policy_url = models.URLField(max_length=1000, blank=True)
+    events_enabled = models.BooleanField(default=False)
+    leads_enabled = models.BooleanField(default=False)
+    sso_enabled = models.BooleanField(default=False)
+    share_enabled = models.BooleanField(default=False)
+    # The company page admin's token ("Connect LinkedIn" in the studio).
+    access_token_encrypted = models.TextField(blank=True)
+    access_token_expires_at = models.DateTimeField(null=True, blank=True)
+    refresh_token_encrypted = models.TextField(blank=True)
+    refresh_token_expires_at = models.DateTimeField(null=True, blank=True)
+    granted_scopes = models.CharField(max_length=500, blank=True)
+    connected_at = models.DateTimeField(null=True, blank=True)
+    connected_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    last_sync_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=300, blank=True)
+
+    def __str__(self):
+        return "LinkedIn app"
+
+
+class LinkedInEventLink(models.Model):
+    """An occurrence published as an event on the company page. A crashed run is reconciled before retry."""
+
+    occurrence = models.OneToOneField(Occurrence, on_delete=models.PROTECT, primary_key=True)
+    enabled = models.BooleanField(default=True)
+    organization_id = models.CharField(max_length=20, blank=True)
+    event_id = models.CharField(max_length=32, unique=True, null=True, blank=True)
+    post_urn = models.CharField(max_length=128, blank=True)
+    details_hash = models.CharField(max_length=64, blank=True)
+    busy = models.BooleanField(default=False)
+    removed = models.BooleanField(default=False)
+    synced_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=300, blank=True)
+
+    @property
+    def event_url(self):
+        return f"https://www.linkedin.com/events/{self.event_id}/" if self.event_id else ""
+
+
+class LinkedInLead(models.Model):
+    """One lead form response, kept apart from personal data so an erased person isn't re-imported."""
+
+    class Status(models.TextChoices):
+        IMPORTED = "imported", "Imported"
+        MATCHED = "matched", "Already registered"
+        NEEDS_REVIEW = "needs_review", "Needs review"
+
+    event_link = models.ForeignKey(LinkedInEventLink, on_delete=models.CASCADE, related_name="leads")
+    response_id = models.CharField(max_length=128)
+    registration = models.ForeignKey(Registration, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    status = models.CharField(max_length=16, choices=Status.choices)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["event_link", "response_id"], name="uniq_linkedin_lead")]
+
+
+class LinkedInIdentity(models.Model):
+    """A person who signed in with LinkedIn (OpenID Connect ``sub``). Deleted on erasure."""
+
+    person = models.OneToOneField(Person, on_delete=models.CASCADE, related_name="linkedin_identity")
+    member_id = models.CharField(max_length=128, unique=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+
+class LinkedInHandoff(models.Model):
+    """Single-use, short-lived ticket that carries a LinkedIn sign-in back to the registration form.
+
+    Only the SHA-256 of the ticket is stored; the form redeems it through the proxy, which then
+    sets the browser capability on the site's own origin."""
+
+    token_hash = models.CharField(max_length=64, unique=True)
+    person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="+")
+    occurrence = models.ForeignKey(Occurrence, null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)

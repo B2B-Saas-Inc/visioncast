@@ -20,7 +20,7 @@
   'use strict';
 
   var SCHEMA_VERSION = '1';
-  var CANONICAL_FIELDS = ['email', 'phone', 'firstName', 'lastName', 'name', 'company', 'jobTitle', 'companySize'];
+  var CANONICAL_FIELDS = ['email', 'phone', 'firstName', 'lastName', 'name', 'company', 'jobTitle', 'companySize', 'linkedinUrl'];
   // Common snake_case aliases only. No fuzzy guessing; anything else needs data-field-map.
   var ALIASES = {
     first_name: 'firstName',
@@ -30,7 +30,9 @@
     company_name: 'company',
     company_size: 'companySize',
     email_address: 'email',
-    phone_number: 'phone'
+    phone_number: 'phone',
+    linkedin_url: 'linkedinUrl',
+    linkedin: 'linkedinUrl'
   };
   var CUSTOM_PREFIX = 'custom.';
 
@@ -123,8 +125,19 @@
     orderClosed: 'That checkout is no longer available. Please reload the page and try again.',
     checkoutFailed: 'We could not start checkout and nothing was charged. Please try again.',
     verificationRedirecting: 'To buy a ticket, confirm your email first. Taking you there…',
-    verificationUnavailable: 'Online ticket sales need email confirmation, which is not available for this session. Please contact the organiser.'
+    verificationUnavailable: 'Online ticket sales need email confirmation, which is not available for this session. Please contact the organiser.',
+    // Sign in with LinkedIn and Share on LinkedIn (docs/linkedin.md).
+    linkedinSignIn: 'Continue with LinkedIn',
+    linkedinSignedIn: 'Signed in with LinkedIn. We only need the details below.',
+    linkedinSignedInComplete: 'Signed in with LinkedIn. Confirm your RSVP below.',
+    linkedinFailed: 'LinkedIn sign-in did not finish. You can fill in the form instead.',
+    linkedinNoEmail: 'Your LinkedIn account has no verified email address. Please fill in the form instead.',
+    linkedinProfileUrl: 'LinkedIn profile URL',
+    shareOnLinkedIn: 'Share on LinkedIn'
   };
+  var LINKEDIN_FRAGMENT = 'vc_linkedin';
+  var LINKEDIN_ERROR_FRAGMENT = 'vc_linkedin_error';
+  var linkedinFragmentTaken = false;
 
   var CHECKOUT_HOSTS = ['checkout.stripe.com'];
   var ERROR_CODE_MESSAGES = {
@@ -531,6 +544,49 @@
     return null;
   }
 
+  /** The backend's Sign in with LinkedIn start link (https, /linkedin/sign-in) plus this page as return. */
+  function linkedinSignInUrl(raw, pageHref) {
+    if (typeof raw !== 'string' || !raw) return null;
+    try {
+      var u = new URL(raw);
+      if (u.protocol !== 'https:' || u.pathname !== '/linkedin/sign-in' || u.username || u.password) return null;
+      var page = new URL(pageHref);
+      page.hash = '';
+      u.searchParams.set('return', page.href);
+      return u.href;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** The "Share on LinkedIn" link from a registration response (https, /linkedin/share/<slug>). */
+  function linkedinShareUrl(raw) {
+    if (typeof raw !== 'string' || !raw) return null;
+    try {
+      var u = new URL(raw);
+      if (u.protocol !== 'https:' || !/^\/linkedin\/share\/[A-Za-z0-9_-]{1,160}$/.test(u.pathname) || u.username || u.password) return null;
+      return u.href;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** {ticket} or {error} from a #vc_linkedin=… / #vc_linkedin_error=… fragment, else null. */
+  function readLinkedInFragment(hash) {
+    if (typeof hash !== 'string' || hash.length < 2) return null;
+    var params;
+    try {
+      params = new URLSearchParams(hash.charAt(0) === '#' ? hash.slice(1) : hash);
+    } catch (e) {
+      return null;
+    }
+    var ticket = params.get(LINKEDIN_FRAGMENT);
+    if (ticket && /^[A-Za-z0-9_-]{20,128}$/.test(ticket)) return { ticket: ticket };
+    var error = params.get(LINKEDIN_ERROR_FRAGMENT);
+    if (error && /^[a-z_]{1,32}$/.test(error)) return { error: error };
+    return null;
+  }
+
   /** The link only when it is https on exactly the expected calendar service path. */
   function calendarWebUrl(raw, expected) {
     if (typeof raw !== 'string' || !raw || raw.length > MAX_WEB_LINK) return null;
@@ -799,20 +855,102 @@
     this.resetButton.hidden = true;
   };
 
-  FormController.prototype.applyProfile = function (res) {
+  FormController.prototype.applyProfile = function (res, viaLinkedIn) {
     var self = this;
+    var linkedin = res && res.linkedin && typeof res.linkedin === 'object' ? res.linkedin : null;
+    var askProfileUrl = !!(linkedin && linkedin.askProfileUrl === true);
+    if (askProfileUrl) this._ensureLinkedInUrlControl();
     var controls = this._fieldControls();
     var keys = controls.map(function (el) { return fieldKey(resolveFieldName(el.name, self.fieldMap)); });
     var plan = planFields(res, keys);
+    if (plan.recognized && askProfileUrl) {
+      // Signed in with LinkedIn: always ask for the profile URL LinkedIn doesn't share.
+      plan.hide = plan.hide.filter(function (k) { return k !== 'linkedinUrl'; });
+      if (keys.indexOf('linkedinUrl') !== -1) plan.confirmOnly = false;
+    }
     this.showAll();
+    if (typeof this.form.querySelector === 'function') {
+      this._renderLinkedInSignIn(linkedin);
+      this._setLinkedInOnly(askProfileUrl);
+    }
     if (!plan.recognized) return plan;
     controls.forEach(function (el, i) {
       if (plan.hide.indexOf(keys[i]) !== -1) self._setVisible(el, false);
     });
     if (plan.confirmOnly && this.submitButton) setLabel(this.submitButton, this.confirmLabel);
     this.resetButton.hidden = false;
-    this._status(plan.confirmOnly ? this.messages.welcomeBackComplete : this.messages.welcomeBack);
+    if (viaLinkedIn) this._status(plan.confirmOnly ? this.messages.linkedinSignedInComplete : this.messages.linkedinSignedIn);
+    else this._status(plan.confirmOnly ? this.messages.welcomeBackComplete : this.messages.welcomeBack);
     return plan;
+  };
+
+  /** "Continue with LinkedIn": the author's [data-webinar-linkedin] button, else one we add. */
+  FormController.prototype._renderLinkedInSignIn = function (linkedin) {
+    var loc = root.location || {};
+    var url = linkedin && linkedin.signedIn !== true ? linkedinSignInUrl(linkedin.signInUrl, loc.href || '') : null;
+    var btn = this.form.querySelector('[data-webinar-linkedin]');
+    if (!url) {
+      if (btn) btn.hidden = true;
+      return;
+    }
+    if (!btn) {
+      btn = this.doc.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('data-webinar-linkedin', '');
+      btn.textContent = this.messages.linkedinSignIn;
+      this.form.insertBefore(btn, this.errorEl.nextSibling);
+    }
+    btn.hidden = false;
+    this.linkedinUrl = url;
+    if (!btn.__webinarBound) {
+      var self = this;
+      btn.__webinarBound = true;
+      btn.addEventListener('click', function (ev) {
+        if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+        if (self.linkedinUrl && root.location && typeof root.location.assign === 'function') root.location.assign(self.linkedinUrl);
+      });
+    }
+  };
+
+  /** Elements marked data-webinar-linkedin-only show only to people who signed in with LinkedIn. */
+  FormController.prototype._setLinkedInOnly = function (show) {
+    var self = this;
+    var nodes = this.form.querySelectorAll('[data-webinar-linkedin-only]');
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].hidden = !show;
+      var inner = nodes[i].querySelectorAll ? nodes[i].querySelectorAll('input,select,textarea') : [];
+      for (var j = 0; j < inner.length; j++) inner[j].disabled = !show;
+      if ((nodes[i].tagName === 'INPUT' || nodes[i].tagName === 'TEXTAREA') && nodes[i].name) nodes[i].disabled = !show;
+    }
+    // A linkedinUrl control outside any marked wrapper stays as the form author placed it.
+    return self;
+  };
+
+  /** Adds an optional "LinkedIn profile URL" input when the form has none. */
+  FormController.prototype._ensureLinkedInUrlControl = function () {
+    var self = this;
+    var exists = this.controls().some(function (el) {
+      return fieldKey(resolveFieldName(el.name, self.fieldMap)) === 'linkedinUrl';
+    });
+    if (exists) return;
+    var wrap = this.doc.createElement('div');
+    wrap.setAttribute('data-webinar-field', '');
+    wrap.setAttribute('data-webinar-linkedin-only', '');
+    var id = 'webinar-linkedin-url-' + Math.random().toString(36).slice(2, 8);
+    var label = this.doc.createElement('label');
+    label.setAttribute('for', id);
+    label.textContent = this.messages.linkedinProfileUrl;
+    var input = this.doc.createElement('input');
+    input.type = 'url';
+    input.name = 'linkedinUrl';
+    input.id = id;
+    input.setAttribute('autocomplete', 'url');
+    input.setAttribute('placeholder', 'https://www.linkedin.com/in/');
+    wrap.appendChild(label);
+    wrap.appendChild(input);
+    var anchor = this.submitButton && this.form.contains(this.submitButton) ? this.submitButton : null;
+    while (anchor && anchor.parentNode !== this.form) anchor = anchor.parentNode;
+    this.form.insertBefore(wrap, anchor || this.statusEl);
   };
 
   FormController.prototype._status = function (text) {
@@ -886,6 +1024,37 @@
       if (timer) root.clearTimeout(timer);
       return r;
     });
+  };
+
+  /**
+   * Back from Sign in with LinkedIn: redeem the single-use ticket from the URL fragment (removed
+   * from the address bar first), which binds this browser and answers like /profile.
+   */
+  FormController.prototype._linkedinReturn = function () {
+    var self = this;
+    if (linkedinFragmentTaken || !root.location) return null;
+    var found = readLinkedInFragment(root.location.hash);
+    if (!found) return null;
+    linkedinFragmentTaken = true;
+    try {
+      if (root.history && typeof root.history.replaceState === 'function') {
+        root.history.replaceState(root.history.state, '', root.location.pathname + root.location.search);
+      }
+    } catch (e) { /* keep going: the ticket is single-use anyway */ }
+    if (found.error) {
+      return this.loadProfile().then(function (plan) {
+        self._error(found.error === 'no_email' ? self.messages.linkedinNoEmail : found.error === 'cancelled' ? '' : self.messages.linkedinFailed);
+        return plan;
+      });
+    }
+    return this._post('/linkedin-handoff', { schemaVersion: SCHEMA_VERSION, ticket: found.ticket, occurrenceId: this.occurrenceId })
+      .then(function (r) {
+        if (r.ok && r.body) return self.applyProfile(r.body, true);
+        return self.loadProfile().then(function (plan) {
+          self._error(self.messages.linkedinFailed);
+          return plan;
+        });
+      });
   };
 
   FormController.prototype.loadProfile = function () {
@@ -1074,6 +1243,22 @@
     var text = typeof thankYou.message === 'string' && thankYou.message ? thankYou.message : this.messages.success;
     this._status(text);
     this._renderCalendar(body.calendar || {}, base);
+    this._renderShare(body.share || {});
+  };
+
+  /** "Share on LinkedIn" after registering, when the site has it on (docs/linkedin.md). */
+  FormController.prototype._renderShare = function (share) {
+    var url = linkedinShareUrl(share.linkedinUrl);
+    if (!url) return;
+    var a = this.doc.createElement('a');
+    a.href = url;
+    a.textContent = this.messages.shareOnLinkedIn;
+    a.setAttribute('target', '_blank');
+    a.setAttribute('rel', 'noopener noreferrer');
+    a.setAttribute('aria-label', this.messages.shareOnLinkedIn + ' ' + this.messages.opensInNewTab);
+    a.setAttribute('data-webinar-share', 'linkedin');
+    this.statusEl.appendChild(this.doc.createTextNode(' '));
+    this.statusEl.appendChild(a);
   };
 
   /** ICS link plus validated Google/Outlook/Microsoft 365 links, as text-only anchors. */
@@ -1117,7 +1302,7 @@
       self.submit();
     });
     this.resetButton.addEventListener('click', function () { self.reset(); });
-    return this.loadProfile();
+    return this._linkedinReturn() || this.loadProfile();
   };
 
   // ---------------------------------------------------------------------------
@@ -1209,6 +1394,9 @@
       intentOf: intentOf,
       randomKey: randomKey,
       safeUrl: safeUrl,
+      linkedinSignInUrl: linkedinSignInUrl,
+      linkedinShareUrl: linkedinShareUrl,
+      readLinkedInFragment: readLinkedInFragment,
       CALENDAR_WEB_LINKS: CALENDAR_WEB_LINKS,
       calendarWebUrl: calendarWebUrl,
       calendarWebLinks: calendarWebLinks,

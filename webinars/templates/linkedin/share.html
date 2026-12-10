@@ -1,0 +1,16 @@
+{% extends "linkedin/base.html" %}
+{% block title %}Share {{ event.public_title }} on LinkedIn{% endblock %}
+{% block content %}
+<h1>Share on LinkedIn</h1>
+<p>Edit your post, then approve it on LinkedIn. It's posted from your account, with a link to <a href="{{ target }}" rel="noopener">{{ event.public_title }}</a>.</p>
+<form method="post">
+  {% csrf_token %}
+  <div class="field">
+    <label for="share-text">Your post</label>
+    <textarea class="input" id="share-text" name="text" rows="5" maxlength="{{ limit }}" required{% if error %} aria-invalid="true" aria-describedby="share-error"{% endif %}>{{ text }}</textarea>
+    {% if error %}<p class="field-error" id="share-error">Write something to post.</p>{% endif %}
+  </div>
+  <button class="btn" type="submit">Continue to LinkedIn</button>
+</form>
+<p class="help">Or <a href="{{ offsite }}" rel="noopener">use LinkedIn's share dialog</a> instead.</p>
+{% endblock %}

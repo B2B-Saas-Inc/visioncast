@@ -35,6 +35,7 @@ DEFAULT_LABELS = {
     "company": "Company",
     "jobTitle": "Job title",
     "companySize": "Company size",
+    "linkedinUrl": "LinkedIn profile URL",
 }
 AUTOCOMPLETE = {
     "email": "email",
@@ -44,8 +45,9 @@ AUTOCOMPLETE = {
     "name": "name",
     "company": "organization",
     "jobTitle": "organization-title",
+    "linkedinUrl": "url",
 }
-CANONICAL_TYPES = {"email": "email", "phone": "tel"}
+CANONICAL_TYPES = {"email": "email", "phone": "tel", "linkedinUrl": "url"}
 CUSTOM_TYPES = ("text", "textarea", "select", "checkbox")
 
 

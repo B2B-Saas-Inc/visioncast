@@ -3,7 +3,7 @@ from django.urls import include, path
 from django.views.decorators.http import require_safe
 from django.views.generic import RedirectView
 
-from webinars import brand, covers, developers, feeds, mcp, sponsor_report_views, sponsors, waiting_room_views
+from webinars import brand, covers, developers, feeds, linkedin_views, mcp, sponsor_report_views, sponsors, waiting_room_views
 from webinars.api import management, urls_hosting, urls_tickets, views
 from webinars.api import sponsors as sponsor_api
 
@@ -87,11 +87,13 @@ urlpatterns = urls_tickets.urlpatterns + urls_hosting.urlpatterns + [
     path("api/v1/registrations", views.api_registrations, name="api-registrations"),
     path("api/v1/profile", views.api_profile, name="api-profile"),
     path("api/v1/reset", views.api_reset, name="api-reset"),
+    path("api/v1/linkedin-handoff", views.api_linkedin_handoff, name="api-linkedin-handoff"),
     path("api/v1/my-registration", views.api_my_registration, name="api-my-registration"),
     # Same-origin direct proxy (no API key; origin/header CSRF defence)
     path("webinar-api/profile", views.direct_profile, name="direct-profile"),
     path("webinar-api/registrations", views.direct_registrations, name="direct-registrations"),
     path("webinar-api/reset", views.direct_reset, name="direct-reset"),
+    path("webinar-api/linkedin-handoff", views.direct_linkedin_handoff, name="direct-linkedin-handoff"),
     path("webinar-api/my-registration", views.direct_my_registration, name="direct-my-registration"),
     # Public ICS for direct mode (no cookie, key or origin check; docs/continuation-api.md)
     path("webinar-api/calendar.ics", views.direct_calendar, name="direct-calendar"),
@@ -100,6 +102,10 @@ urlpatterns = urls_tickets.urlpatterns + urls_hosting.urlpatterns + [
     path("feeds/past.xml", feeds.feed, {"kind": "past"}, name="feed-past"),
     path("feeds/events.xml", feeds.feed, {"kind": "events"}, name="feed-events"),
     path("healthz", views.healthz, name="healthz"),
+    # LinkedIn (docs/linkedin.md): Sign in with LinkedIn, Share on LinkedIn, the OAuth callback.
+    path("linkedin/sign-in", linkedin_views.sign_in, name="linkedin-sign-in"),
+    path("linkedin/share/<slug:slug>", linkedin_views.share, name="linkedin-share"),
+    path("linkedin/callback", linkedin_views.callback, name="linkedin-callback"),
     # Tracked sponsor links (webinars/sponsors.py): counts the click, adds UTM parameters, redirects.
     path("s/<str:token>", sponsors.click_redirect, name="sponsor-click"),
     path("s/<str:token>/view", sponsors.impression_beacon, name="sponsor-impression"),

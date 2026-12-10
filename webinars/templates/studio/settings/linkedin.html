@@ -1,0 +1,130 @@
+{% extends "studio/base.html" %}
+{% block title %}LinkedIn{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>LinkedIn</h1>
+    <p class="lede">Publish sessions as events on your company page, bring LinkedIn RSVPs in, let people register with their LinkedIn account and share on LinkedIn. Uses your own LinkedIn app.</p>
+  </div>
+</div>
+
+{% if notice %}<div class="callout" role="status"><p>{{ notice }}</p></div>{% endif %}
+{% if errors.items %}
+<div class="callout callout-warn" role="alert">
+  <p>Please fix the following:</p>
+  <ul>{% for k, msg in errors.items %}<li>{{ msg }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="layout-split">
+<div class="stack">
+<form method="post" action="{% url 'studio:linkedin' %}" novalidate>
+  {% csrf_token %}
+  <section class="panel">
+    <div class="panel-head"><h2>Your LinkedIn app</h2>{% if app.clientSecretSet %}<span class="badge badge-success">Credentials set</span>{% else %}<span class="badge badge-warn">Not set</span>{% endif %}</div>
+    <div class="panel-body">
+      <div class="field">
+        <label class="label" for="f-client-id">Client ID</label>
+        <input class="input" id="f-client-id" name="client_id" value="{{ app.clientId }}" maxlength="64" spellcheck="false" autocomplete="off"{% if errors.client_id %} aria-invalid="true"{% endif %}>
+        <p class="help">From the Auth tab of your app on developer.linkedin.com.</p>
+      </div>
+      <div class="field">
+        <label class="label" for="f-secret">Client secret {% if app.clientSecretSet %}<span class="badge badge-success">Set</span>{% else %}<span class="badge badge-warn">Not set</span>{% endif %}</label>
+        <input class="input" type="password" autocomplete="off" spellcheck="false" id="f-secret" name="client_secret"{% if errors.client_secret %} aria-invalid="true"{% endif %}>
+        <p class="help">Encrypted, never shown again. Leave empty to keep the stored secret.</p>
+      </div>
+      <div class="field">
+        <label class="label" for="f-org">Company page organization ID</label>
+        <input class="input" id="f-org" name="organization_id" value="{{ app.organizationId }}" maxlength="20" inputmode="numeric" spellcheck="false"{% if errors.organization_id %} aria-invalid="true"{% endif %}>
+        <p class="help">The number in your page's admin URL, linkedin.com/company/<strong>12345678</strong>/admin. Events are organized by this page and its RSVPs are read from it.</p>
+      </div>
+      <div class="field">
+        <label class="label" for="f-privacy">Privacy policy URL</label>
+        <input class="input" type="url" id="f-privacy" name="privacy_policy_url" value="{{ app.privacyPolicyUrl }}" maxlength="1000"{% if errors.privacy_policy_url %} aria-invalid="true"{% endif %}>
+        <p class="help">Shown on LinkedIn's registration form. With it, each new LinkedIn event gets a registration form; without it, people can only mark themselves as attending on LinkedIn. It can't be added to an event later.</p>
+      </div>
+      <details class="disclosure"{% if errors.api_version or errors.org_scopes %} open{% endif %}>
+        <summary>Advanced</summary>
+        <div class="field">
+          <label class="label" for="f-version">LinkedIn API version</label>
+          <input class="input" id="f-version" name="api_version" value="{{ app.apiVersion }}" maxlength="6" inputmode="numeric"{% if errors.api_version %} aria-invalid="true"{% endif %}>
+          <p class="help">YYYYMM. LinkedIn supports each version for about a year; move it forward when LinkedIn announces a sunset.</p>
+        </div>
+        <div class="field">
+          <label class="label" for="f-scopes">Company page scopes</label>
+          <input class="input" id="f-scopes" name="org_scopes" value="{{ app.orgScopes }}" maxlength="500" spellcheck="false"{% if errors.org_scopes %} aria-invalid="true"{% endif %}>
+          <p class="help">Requested when you connect. Remove a scope if your app doesn't have that product yet.</p>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Features</h2></div>
+    <div class="panel-body stack-sm">
+      <div class="field">
+        <label class="switch"><input type="checkbox" role="switch" name="events" value="on"{% if app.eventsEnabled %} checked{% endif %}><span class="switch-track" aria-hidden="true"></span> Publish sessions as company page events</label>
+        <p class="help">Turn it on per session from the session page. Needs the Events Management API product (<code>rw_events</code>) and <code>w_organization_social</code> to post the event.</p>
+      </div>
+      <div class="field">
+        <label class="switch"><input type="checkbox" role="switch" name="leads" value="on"{% if app.leadsEnabled %} checked{% endif %}><span class="switch-track" aria-hidden="true"></span> Bring LinkedIn RSVPs in as registrations</label>
+        <p class="help">Reads the event's registration form answers (Lead Sync API, <code>r_marketing_leadgen_automation</code>). Run <code>manage.py sync_linkedin</code> on a schedule, or use Sync now.</p>
+      </div>
+      <div class="field">
+        <label class="switch"><input type="checkbox" role="switch" name="sso" value="on"{% if app.ssoEnabled %} checked{% endif %}><span class="switch-track" aria-hidden="true"></span> Sign in with LinkedIn on the registration form</label>
+        <p class="help">Fills name and email from LinkedIn, so people only type what's left, and asks for their LinkedIn profile URL. Needs the "Sign In with LinkedIn using OpenID Connect" product.</p>
+      </div>
+      <div class="field">
+        <label class="switch"><input type="checkbox" role="switch" name="share" value="on"{% if app.shareEnabled %} checked{% endif %}><span class="switch-track" aria-hidden="true"></span> Share on LinkedIn buttons</label>
+        <p class="help">Adds Share on LinkedIn to the confirmation email and the form's thank-you message. People edit the post, approve it on LinkedIn and it's posted from their account. Needs the "Share on LinkedIn" product (<code>w_member_social</code>).</p>
+      </div>
+    </div>
+  </section>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Save</button></div>
+</form>
+
+{% if links %}
+<section class="panel" aria-labelledby="li-events">
+  <div class="panel-head"><h2 id="li-events">Sessions on LinkedIn</h2></div>
+  <div class="panel-body">
+    <ul class="stack-sm">
+      {% for link in links %}
+      <li><a href="{% url 'studio:session' link.pk %}">{{ link.occurrence.event.public_title }}</a> · {{ link.occurrence.starts_at|date:"j M Y, H:i" }} UTC ·
+        {% if link.removed %}removed{% elif link.event_url %}<a href="{{ link.event_url }}" rel="noopener" target="_blank">on LinkedIn</a>{% else %}not synced yet{% endif %}
+        {% if link.last_error %}<span class="small muted">({{ link.last_error }})</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endif %}
+</div>
+
+<aside class="stack">
+  <section class="panel">
+    <div class="panel-head"><h2>Connection</h2>{% if app.connected %}<span class="badge badge-success">Connected</span>{% else %}<span class="badge badge-warn">Not connected</span>{% endif %}</div>
+    <div class="panel-body">
+      <p class="help">Events and RSVP sync act as a LinkedIn member who is an <strong>Administrator</strong> or <strong>Content administrator</strong> of the company page.</p>
+      {% if app.connected %}
+        <p class="small">Connected {{ app.connectedAt|date:"j M Y" }}{% if app.tokenExpiresAt %}; access lasts until {{ app.tokenExpiresAt|date:"j M Y" }}{% endif %}.</p>
+        {% if app.grantedScopes %}<p class="small">Scopes: <code>{{ app.grantedScopes }}</code></p>{% endif %}
+      {% endif %}
+      <form method="post" action="{% url 'studio:linkedin-connect' %}">{% csrf_token %}<button class="btn btn-teal btn-sm" type="submit">{% if app.connected %}Connect again{% else %}Connect LinkedIn{% endif %}</button></form>
+      {% if app.connected %}
+      <form method="post" action="{% url 'studio:linkedin-disconnect' %}" style="margin-top:var(--s-3)">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Disconnect</button></form>
+      <form method="post" action="{% url 'studio:linkedin-sync' %}" style="margin-top:var(--s-3)">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Sync now</button></form>
+      {% endif %}
+      {% if app.lastSyncAt %}<p class="small">Last RSVP sync {{ app.lastSyncAt|date:"j M Y, H:i" }} UTC{% if app.lastError %}: {{ app.lastError }}{% endif %}.</p>{% elif app.lastError %}<p class="small">{{ app.lastError }}</p>{% endif %}
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Set up in LinkedIn</h2></div>
+    <div class="panel-body">
+      <p class="help">Create an app at developer.linkedin.com, verify it with your company page and request the products you need. LinkedIn reviews some of them; access is between you and LinkedIn. Add this redirect URL on the app's Auth tab:</p>
+      <p><code>{{ app.redirectUri }}</code></p>
+      {% if app.problems %}<ul>{% for p in app.problems %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
+      <p class="small">Setup guide: docs/linkedin.md in the repository.</p>
+    </div>
+  </section>
+</aside>
+</div>
+{% endblock %}

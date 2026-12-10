@@ -61,7 +61,7 @@ from webinars.models import (
 PREVIEW_MESSAGE_RETENTION = timedelta(days=1)
 
 PURGED = {"purged": True}
-PII_FIELDS = ("email", "phone", "first_name", "last_name", "name", "company", "job_title", "company_size")
+PII_FIELDS = ("email", "phone", "first_name", "last_name", "name", "company", "job_title", "company_size", "linkedin_url")
 UNDELIVERED = (
     OutboxMessage.Status.PENDING,
     OutboxMessage.Status.IN_FLIGHT,
@@ -114,6 +114,9 @@ def erase_person(person_id, *, user=None):
         OrganizationExternalId.objects.filter(person=person).delete()
         BrowserCapability.objects.filter(person=person).update(revoked_at=now, revoked_reason="erased")
         BrowserCapability.objects.filter(person=person).delete()
+        from webinars import linkedin
+
+        linkedin.erase(person)
         ConsentRecord.objects.filter(person=person).update(phone_snapshot="")
         OutboxMessage.objects.filter(person=person, status__in=UNDELIVERED).update(
             status=OutboxMessage.Status.CANCELLED,
