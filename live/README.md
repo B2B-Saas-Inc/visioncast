@@ -159,7 +159,7 @@ Each recording and each broadcast is its own recorder process, and Egress reserv
 
 ## Capacity
 
-These are estimates for planning, not measurements on a server. They scale LiveKit's published benchmark (1 publisher to 3,000 viewers at 720p used 92% of 16 vCPUs at 531 MB/s, so about 3.5 vCPUs per Gbps). The table assumes every viewer takes a 1080p picture at 3 Mbps and 128 kbps audio, and that you record, broadcast and caption at once. Run `live/tests/load/run.sh` on your own server before relying on it.
+These are estimates for planning, not measurements on a server. They scale LiveKit's published benchmark (1 publisher to 3,000 viewers at 720p used 92% of 16 vCPUs at 531 MB/s, so about 3.5 vCPUs per Gbps). The table assumes every viewer takes a 1080p picture at 3 Mbps and 128 kbps audio, and that you record, broadcast and caption at once. Run `live/tests/load/run.sh` on your own server before relying on it. On a 4 vCPU, 16 GB test machine sharing its CPU with the load (December 2026), it held 200 viewers of 3 speakers with no failed subscriptions and 0.1% packet loss at about one core for LiveKit, 1,000 event streams with chat delivered in 30 ms at p99, and 200 attendees in the lobby all had their stage credential 52 ms after going live. That's the software, not your network: bandwidth is still the table's.
 
 | Attendees | Outbound | Transfer per hour | Server |
 |---|---|---|---|

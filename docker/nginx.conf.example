@@ -55,6 +55,7 @@ limit_req_zone $wp_post_client zone=wp_register:10m rate=10r/m;   # registration
 limit_req_zone $wp_get_client  zone=wp_profile:10m  rate=30r/m;   # profile lookups
 limit_req_zone $wp_post_client zone=wp_login:10m    rate=5r/m;    # admin login attempts
 limit_req_zone $binary_remote_addr zone=wp_api:10m  rate=300r/m;  # server-to-server API
+limit_req_zone $binary_remote_addr zone=wp_room:10m rate=600r/m;   # waiting room page, status, Enter (offices share an IP)
 
 limit_req_status 429;
 limit_req_log_level warn;
@@ -153,6 +154,13 @@ server {
 
     # --- Hosted waiting room, studio login, MCP, Stripe webhook -------------
     # Waiting room: code requests/guesses are POSTs; page and status polling are GETs.
+    # The room page, its status polls and Enter: a whole office or VPN can arrive from one
+    # address in the same minute, so the per-address limit is loose here. Django limits each
+    # recognized browser on its own (webinars/waiting_room_views.py). Email codes stay strict.
+    location ~ ^/w/[^/]+/(status|enter)?$ {
+        limit_req zone=wp_room burst=200 nodelay;
+        proxy_pass http://webinar_app;
+    }
     location /w/ {
         limit_req zone=wp_register burst=10 nodelay;
         limit_req zone=wp_profile  burst=30 nodelay;

@@ -122,6 +122,13 @@ server {
 
     # --- Hosted waiting room, MCP, Stripe webhook ---------------------------
     # Waiting room: code requests/guesses are POSTs; page and status polling are GETs.
+    # The room page, its status polls and Enter: a whole office or VPN can arrive from one
+    # address in the same minute, so the per-address limit is loose here. Django limits each
+    # recognized browser on its own (webinars/waiting_room_views.py). Email codes stay strict.
+    location ~ ^/w/[^/]+/(status|enter)?$ {
+        limit_req zone=vc_room burst=200 nodelay;
+        proxy_pass http://vc_app;
+    }
     location /w/ {
         limit_req zone=vc_register burst=10 nodelay;
         limit_req zone=vc_profile  burst=30 nodelay;
