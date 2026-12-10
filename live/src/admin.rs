@@ -463,7 +463,13 @@ pub async fn list_rooms(State(app): State<Arc<AppState>>) -> ApiResult<Json<Valu
     for room in rooms {
         // From what's saved: listing sessions shouldn't wake every room up.
         let phase = crate::studio::saved_phase(&app, &room.id)?;
-        out.push(json!({ "id": room.id, "slug": room.slug, "title": room.title, "startsAt": iso(room.starts_at), "phase": phase }));
+        // How many of each role have a link, so the list can show which sessions still need a host.
+        let crew = app.store.crew_of(&room.id)?;
+        let count = |role: &str| crew.iter().filter(|m| m.role == role).count();
+        out.push(json!({
+            "id": room.id, "slug": room.slug, "title": room.title, "startsAt": iso(room.starts_at), "phase": phase,
+            "crew": { "host": count("host"), "producer": count("producer"), "guest": count("guest") },
+        }));
     }
     Ok(Json(json!({ "rooms": out, "publicUrl": app.config.public_url })))
 }

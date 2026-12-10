@@ -89,6 +89,8 @@
     show($("admin-error"), false);
     $("admin-saved").textContent = text;
     show($("admin-saved"), true);
+    // Often pressed far down the page: bring the answer into view.
+    $("admin-saved").scrollIntoView({ block: "nearest" });
   }
 
   function go(page) {
@@ -99,21 +101,135 @@
   }
 
   var publicUrl = "";
+  var allRooms = [];
+  var view = { q: "", filter: "all", sort: "smart", olderShown: false };
+  try { var kept = JSON.parse(sessionStorage.getItem("live-sessions-view") || "{}"); view.filter = kept.filter || "all"; view.sort = kept.sort || "smart"; view.q = kept.q || ""; } catch (e) { /* a private window: start fresh */ }
+  function keepView() { try { sessionStorage.setItem("live-sessions-view", JSON.stringify({ q: view.q, filter: view.filter, sort: view.sort })); } catch (e) { /* nothing to keep it in */ } }
+
+  var HOUR = 36e5, DAY = 24 * HOUR;
+  // Live, coming up, or behind us. A session that never went live and is hours past its time is behind us too.
+  function bucket(r) {
+    if (r.phase === "live") { return "live"; }
+    if (r.phase === "ended") { return "past"; }
+    return Date.parse(r.startsAt) < Date.now() - 6 * HOUR ? "past" : "upcoming";
+  }
+  function relative(ms) {
+    var mins = Math.max(1, Math.round(ms / 6e4));
+    if (mins < 60) { return mins + (mins === 1 ? " minute" : " minutes"); }
+    var hours = Math.round(ms / HOUR);
+    if (hours < 48) { return hours + (hours === 1 ? " hour" : " hours"); }
+    return Math.round(ms / DAY) + " days";
+  }
+  function statusTag(r) {
+    var b = bucket(r), diff = Date.parse(r.startsAt) - Date.now();
+    if (b === "live") { return h("span", { class: "tag live", text: "Live now" }); }
+    if (r.phase === "ended") { return h("span", { class: "tag quiet", text: "Ended" }); }
+    if (b === "past") { return h("span", { class: "tag quiet", text: "Never went live" }); }
+    if (diff <= 0) { return h("span", { class: "tag due", text: "Due now" }); }
+    return h("span", { class: "tag", text: "In " + relative(diff) });
+  }
+  function crewTag(r) {
+    if (!r.crew || bucket(r) === "past") { return null; }
+    if (!r.crew.host) { return h("span", { class: "tag warn", title: "Nobody has a host link for this session yet.", text: "No host yet" }); }
+    var total = r.crew.host + r.crew.producer + r.crew.guest;
+    return h("span", { class: "tag quiet", title: r.crew.host + " host, " + r.crew.producer + " producer, " + r.crew.guest + " guest", text: total + (total === 1 ? " person" : " people") });
+  }
+  function dateBlock(r) {
+    var d = new Date(r.startsAt), year = d.getFullYear() === new Date().getFullYear() ? "" : d.getFullYear() + " · ";
+    return h("span", { class: "sdate" },
+      h("b", { text: d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) }),
+      h("small", { text: year + d.toLocaleDateString(undefined, { weekday: "short" }) + " · " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) }));
+  }
+  function addressOf(r) { return publicUrl.replace(/^https?:\/\//, "") + "/" + r.slug; }
+
+  function sessionRow(r) {
+    return h("li", {}, h("button", { class: "srow " + bucket(r), type: "button", "data-room": r.id, onclick: function () { session(r.id); } },
+      dateBlock(r),
+      h("span", { class: "smain" }, h("strong", { text: r.title }), h("span", { text: addressOf(r) })),
+      h("span", { class: "sside" }, statusTag(r), crewTag(r))));
+  }
+
+  var BUCKETS = [["live", "Live now"], ["upcoming", "Upcoming"], ["past", "Past"]];
+  var SORTS = { smart: "Live, then upcoming, then past", newest: "Newest first", oldest: "Oldest first", title: "Title, A to Z" };
+  var SORT_FN = {
+    smart: function (a, b) { var ba = bucket(a), bb = bucket(b); if (ba !== bb) { return BUCKETS.map(function (x) { return x[0]; }).indexOf(ba) - BUCKETS.map(function (x) { return x[0]; }).indexOf(bb); } return ba === "past" ? Date.parse(b.startsAt) - Date.parse(a.startsAt) : Date.parse(a.startsAt) - Date.parse(b.startsAt); },
+    newest: function (a, b) { return Date.parse(b.startsAt) - Date.parse(a.startsAt); },
+    oldest: function (a, b) { return Date.parse(a.startsAt) - Date.parse(b.startsAt); },
+    title: function (a, b) { return a.title.localeCompare(b.title); }
+  };
+
+  function paintSessions() {
+    var q = view.q.trim().toLowerCase();
+    var matched = allRooms.filter(function (r) { return !q || (r.title + " " + r.slug).toLowerCase().indexOf(q) >= 0; });
+    var counts = { all: matched.length, live: 0, upcoming: 0, past: 0 };
+    matched.forEach(function (r) { counts[bucket(r)] += 1; });
+    document.querySelectorAll("[data-filter]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.filter === view.filter));
+      b.querySelector(".n").textContent = counts[b.dataset.filter];
+    });
+    var shown = matched.filter(function (r) { return view.filter === "all" || bucket(r) === view.filter; }).sort(SORT_FN[view.sort]);
+    $("s-count").textContent = shown.length === allRooms.length ? allRooms.length + (allRooms.length === 1 ? " session" : " sessions") : shown.length + " of " + allRooms.length;
+    var out = $("s-results");
+    out.textContent = "";
+    if (!allRooms.length) {
+      out.appendChild(h("p", { class: "muted", text: "None yet. Sessions come from the VisionCast studio, when you create a room on a session's Hosting page." }));
+      return;
+    }
+    if (!shown.length) {
+      out.appendChild(h("div", { class: "empty" }, h("p", { text: q ? "Nothing matches “" + view.q.trim() + "”." : "No " + view.filter + " sessions." }),
+        h("button", { class: "mini", type: "button", text: "Show all sessions", onclick: function () { view.q = ""; view.filter = "all"; $("s-search").value = ""; keepView(); paintSessions(); } })));
+      return;
+    }
+    if (view.sort !== "smart") {
+      var flat = h("ul", { class: "slist" });
+      shown.forEach(function (r) { flat.appendChild(sessionRow(r)); });
+      out.appendChild(flat);
+      return;
+    }
+    BUCKETS.forEach(function (pair) {
+      var items = shown.filter(function (r) { return bucket(r) === pair[0]; });
+      if (!items.length) { return; }
+      // Past sessions pile up: keep the latest in view, and the rest a press away unless someone is looking for one.
+      var cut = pair[0] === "past" && !q && view.filter !== "past" && !view.olderShown && items.length > 6;
+      var list = h("ul", { class: "slist" });
+      (cut ? items.slice(0, 6) : items).forEach(function (r) { list.appendChild(sessionRow(r)); });
+      var group = h("section", { class: "sgroup " + pair[0], "aria-label": pair[1] },
+        h("h3", {}, document.createTextNode(pair[1]), h("span", { class: "n", text: String(items.length) })), list);
+      if (cut) {
+        group.appendChild(h("button", { class: "mini more", type: "button", text: "Show " + (items.length - 6) + " older " + (items.length - 6 === 1 ? "session" : "sessions"), onclick: function () { view.olderShown = true; paintSessions(); } }));
+      }
+      out.appendChild(group);
+    });
+  }
 
   function sessions() {
     go("sessions");
     api("/rooms").then(function (d) {
       publicUrl = d.publicUrl;
+      allRooms = d.rooms;
+      view.olderShown = false;
       var page = $("page-sessions");
       page.textContent = "";
       page.appendChild(h("h2", { text: "Sessions" }));
-      if (!d.rooms.length) { page.appendChild(h("p", { class: "muted", text: "None yet. Sessions come from the VisionCast studio, when you create a room on a session's Hosting page." })); }
-      d.rooms.forEach(function (r) {
-        page.appendChild(h("button", { class: "box admin-row", type: "button", "data-room": r.id, onclick: function () { session(r.id); } },
-          h("strong", { text: r.title }),
-          h("span", { class: "muted", text: publicUrl + "/" + r.slug }),
-          h("span", { class: "muted", text: new Date(r.startsAt).toLocaleString() + " · " + ({ not_live: "Not live", live: "Live", ended: "Ended" }[r.phase] || r.phase) })));
+      if (!allRooms.length) {
+        page.appendChild(h("div", { id: "s-results" }));
+        page.appendChild(h("span", { id: "s-count", hidden: true }));
+        paintSessions();
+        return;
+      }
+      var search = h("input", { id: "s-search", type: "search", class: "search", placeholder: "Search by title or address", autocomplete: "off", "aria-label": "Search sessions", value: view.q });
+      search.addEventListener("input", function () { view.q = search.value; keepView(); paintSessions(); });
+      search.addEventListener("keydown", function (event) { if (event.key === "Escape" && search.value) { search.value = ""; view.q = ""; keepView(); paintSessions(); } });
+      var chips = h("div", { class: "chips", role: "group", "aria-label": "Show" });
+      [["all", "All"], ["live", "Live"], ["upcoming", "Upcoming"], ["past", "Past"]].forEach(function (pair) {
+        chips.appendChild(h("button", { class: "seg", type: "button", "data-filter": pair[0], onclick: function () { view.filter = pair[0]; keepView(); paintSessions(); } }, document.createTextNode(pair[1]), h("span", { class: "n" })));
       });
+      var sort = h("select", { id: "s-sort", "aria-label": "Sort sessions" });
+      Object.keys(SORTS).forEach(function (key) { sort.appendChild(h("option", { value: key, text: SORTS[key], selected: key === view.sort })); });
+      sort.addEventListener("change", function () { view.sort = sort.value; keepView(); paintSessions(); });
+      page.appendChild(h("div", { class: "stools" }, search, chips, sort, h("span", { id: "s-count", class: "muted small", role: "status" })));
+      page.appendChild(h("div", { id: "s-results" }));
+      paintSessions();
     }).catch(fail);
   }
 
@@ -123,24 +239,32 @@
       h("div", { class: "acts" }, h("button", { class: "mini", type: "button", text: "Copy", onclick: function () { navigator.clipboard.writeText(value); saved(label + " copied."); } })));
   }
 
+  function jumpTo(id) {
+    var el = $(id);
+    if (el) { el.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }
+  }
+
   function session(id) {
     go("session");
     window.location.hash = id;
     api("/rooms/" + encodeURIComponent(id)).then(function (d) {
       var page = $("page-session");
       page.textContent = "";
-      page.appendChild(h("button", { class: "mini", type: "button", text: "All sessions", onclick: function () { window.location.hash = ""; sessions(); } }));
-      page.appendChild(h("h2", { text: d.title }));
+      page.appendChild(h("button", { class: "mini", type: "button", text: "← All sessions", onclick: function () { window.location.hash = ""; sessions(); } }));
+      var when = new Date(d.startsAt);
+      page.appendChild(h("div", { class: "shead" }, h("h2", { text: d.title }), statusTag(d)));
+      page.appendChild(h("p", { class: "muted small shead-when", text: when.toLocaleString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) }));
+
       var phaseText = { not_live: "Not live yet", live: "Live now", ended: "Ended" }[d.phase] || d.phase;
-      page.appendChild(h("div", { class: "box admin-box", id: "session-phase" }, h("h3", { text: "Status" }),
+      var status = h("div", { class: "box admin-box", id: "session-phase" }, h("h3", { text: "Status" }),
         h("div", { class: "file" }, h("strong", { text: phaseText }),
           d.phase === "ended" ? h("button", { class: "mini", type: "button", text: "Reopen session", title: "Opens it again, not live. Attendees go back to the countdown.", onclick: function () {
             api("/rooms/" + encodeURIComponent(id) + "/reopen", "POST").then(function () { session(id); saved("Reopened. You can go live again from the room."); }).catch(fail);
-          } }) : null)));
-      page.appendChild(h("div", { class: "box admin-box" }, h("h3", { text: "Where it lives" }),
+          } }) : null));
+      var links = h("div", { class: "box admin-box", id: "links-box" }, h("h3", { text: "Where it lives" }),
         h("div", { class: "file" }, h("div", {}, h("strong", { text: "Attendees" }), h("div", {}, h("code", { text: publicUrl + "/" + d.slug }))), h("span", { class: "muted small", text: "Each registrant comes in on their own link, from the waiting room." })),
-        h("div", { class: "file" }, h("div", {}, h("strong", { text: "Crew" }), h("div", {}, h("code", { text: publicUrl + "/" + d.slug + "/green-room" }))), h("span", { class: "muted small", text: "Opened with one of the links below." }))));
-      page.appendChild(crewBox(id, d.crew));
+        h("div", { class: "file" }, h("div", {}, h("strong", { text: "Crew" }), h("div", {}, h("code", { text: publicUrl + "/" + d.slug + "/green-room" }))), h("span", { class: "muted small", text: "Opened with one of the links below." })));
+      var crew = crewBox(id, d.crew);
 
       var form = h("form", {});
       d.destinations.forEach(function (row) {
@@ -148,19 +272,10 @@
         var server = h("input", { name: row.platform + "-server", value: row.server, placeholder: "rtmps://", spellcheck: "false" });
         var key = h("input", { type: "password", autocomplete: "off", name: row.platform + "-key", placeholder: row.key === "none" ? "Stream key" : "Leave empty to keep it" });
         var label = { own: "Set for this session", saved: "Using your saved key", none: "Not set" }[row.key];
-        var viaAccount = h("input", { type: "checkbox", name: row.platform + "-connected", checked: row.connected });
-        var keyFields = h("div", {}, h("p", { class: "muted small", text: row.help }),
+        var fields = h("div", { class: "dest-fields" }, h("p", { class: "muted small", text: row.help }),
           h("label", { text: "Server" }), server,
-          h("label", {}, document.createTextNode("Stream key "), h("span", { class: "muted small", text: "(" + label + ")" })), key);
-        var fields = h("div", { class: "dest-fields" },
-          row.connectable && (row.account || row.connected) ? h("label", { class: "check" }, viaAccount,
-            document.createTextNode(" Go live through the connected account" + (row.account ? " (" + row.account + ")" : ", which isn't connected now")),
-            h("span", { class: "muted small", text: ". The session makes its own event there, publishes it once the stream arrives and ends it afterwards." })) : null,
-          keyFields,
-          row.link ? h("p", { class: "small" }, h("a", { href: row.link, target: "_blank", rel: "noopener noreferrer", text: "Watch on " + row.label })) : null,
+          h("label", {}, document.createTextNode("Stream key "), h("span", { class: "muted small", text: "(" + label + ")" })), key,
           row.error ? h("p", { class: "error small", text: row.error }) : null);
-        show(keyFields, !row.connected);
-        viaAccount.addEventListener("change", function () { show(keyFields, !viaAccount.checked); });
         show(fields, row.armed);
         on.addEventListener("change", function () { show(fields, on.checked); });
         form.appendChild(h("div", { class: "dest", "data-dest": row.platform },
@@ -170,16 +285,26 @@
       form.addEventListener("submit", function (event) {
         event.preventDefault();
         var rows = d.destinations.map(function (row) {
-          var viaAccount = form.elements[row.platform + "-connected"];
-          return { platform: row.platform, armed: form.elements[row.platform + "-armed"].checked, server: form.elements[row.platform + "-server"].value.trim(), key: form.elements[row.platform + "-key"].value.trim(), connected: !!(viaAccount && viaAccount.checked) };
+          return { platform: row.platform, armed: form.elements[row.platform + "-armed"].checked, server: form.elements[row.platform + "-server"].value.trim(), key: form.elements[row.platform + "-key"].value.trim() };
         });
         api("/rooms/" + encodeURIComponent(id) + "/destinations", "PUT", { destinations: rows }).then(function () { session(id); saved("Saved. Turned-on platforms start when you go live."); }).catch(fail);
       });
-      page.appendChild(h("div", { class: "box admin-box" }, h("h3", { text: "Broadcast to other platforms" }),
-        h("p", { class: "muted small", text: "Turned-on platforms start when you go live, from one encode. A platform that fails doesn't affect the others or your audience. Hosts and producers see each one's status in the room's Broadcast tab." }), form));
+      var broadcast = h("div", { class: "box admin-box", id: "broadcast-box" }, h("h3", { text: "Broadcast to other platforms" }),
+        h("p", { class: "muted small", text: "Turned-on platforms start when you go live, from one encode. A platform that fails doesn't affect the others or your audience. Hosts and producers see each one's status in the room's Broadcast tab." }), form);
 
-      page.appendChild(recordingsBox(id, d));
-      page.appendChild(deleteBox(id, d));
+      var recordings = recordingsBox(id, d);
+      var remove = deleteBox(id, d);
+
+      // What someone opens this page for depends on where the session is: before it, the crew; after it, the recording.
+      var order = d.phase === "ended"
+        ? [["Recordings", recordings], ["Crew", crew], ["Links", links], ["Broadcast", broadcast], ["Delete", remove]]
+        : [["Links", links], ["Crew", crew], ["Broadcast", broadcast], ["Recordings", recordings], ["Delete", remove]];
+      var jump = h("nav", { class: "jump", "aria-label": "On this page" });
+      order.forEach(function (pair) { jump.appendChild(h("button", { class: "seg", type: "button", text: pair[0], onclick: function () { jumpTo(pair[1].id); } })); });
+      page.appendChild(jump);
+      // The tag by the title says where it is; this is here for the one thing to do about it.
+      if (d.phase === "ended") { page.appendChild(status); }
+      order.forEach(function (pair) { page.appendChild(pair[1]); });
     }).catch(function (err) { sessions(); fail(err); });
   }
 
@@ -269,15 +394,46 @@
   }
 
   var myEmail = "";
+  var mine = {};
   var ROLE_HELP = { host: "On stage, runs the show", producer: "Runs the show, never seen or heard", guest: "Comes on stage when brought on" };
+  var ROLE_LONG = {
+    host: "Goes on stage and runs the show. Can go live, end the session and bring people on and off stage.",
+    producer: "Runs the show from behind the scenes: moves people on and off stage and can go live. Never seen or heard by the audience.",
+    guest: "Waits in the green room and comes on stage when a host or producer brings them on."
+  };
+  var ROLE_ORDER = { host: 0, producer: 1, guest: 2 };
 
   function field(text, control, help) {
     var label = h("label", { for: control.id, text: text });
     return h("div", { class: "field" }, label, control, help ? h("p", { class: "muted small", text: help }) : null);
   }
 
+  function isMe(m) { return !!m.email && m.email.toLowerCase() === myEmail.toLowerCase(); }
+  function badge(role) { return h("span", { class: "badge " + role, text: role }); }
+  function youTag() { return h("span", { class: "tag you", text: "You" }); }
+
+  // Who needs a link, in the words people ask it in. Open while a session has no crew, since that's when someone is wondering.
+  function whoNeedsWhat(open) {
+    return h("details", { class: "who-help", open: open },
+      h("summary", { text: "Who needs a link?" }),
+      h("dl", {},
+        h("dt", { text: "Attendees" }), h("dd", { text: "Nothing to set up. They register in VisionCast and come in through its waiting room." }),
+        h("dt", { text: "Hosts, producers, guests" }), h("dd", { text: "One personal link each, made here. A guest has no controls; they come on stage when a host or producer brings them on." }),
+        h("dt", { text: "You" }), h("dd", { text: "Signing in here is for settings. It doesn't put you in the room. To be in it, add yourself as a host or producer, or open the room from this session's Hosting page in VisionCast, which gives you your own host link." })));
+  }
+
+  function addMe(room, role) {
+    return h("button", { class: "mini primary", type: "button", "data-add-me": role, text: "Add me as " + role, onclick: function () {
+      api("/rooms/" + encodeURIComponent(room) + "/crew", "POST", { name: mine.name || myEmail.split("@")[0], email: myEmail, role: role, key: "account-" + mine.id }).then(function () {
+        session(room);
+        saved("You're in as " + role + ". Use Join room to open it.");
+      }).catch(fail);
+    } });
+  }
+
   function crewActions(room, m, refresh) {
     return h("div", { class: "acts" },
+      isMe(m) ? h("a", { class: "mini primary", href: m.url, target: "_blank", rel: "noopener noreferrer", text: "Join room" }) : null,
       h("button", { class: "mini", type: "button", text: "Copy link", onclick: function () { navigator.clipboard.writeText(m.url).then(function () { saved("Link for " + m.name + " copied."); }, function () { saved(m.url); }); } }),
       armed("New link", function () {
         api("/rooms/" + encodeURIComponent(room) + "/crew/" + m.id + "/new-link", "POST").then(function () { refresh(); saved("The old link for " + m.name + " no longer works, and they've been put out of the room."); }).catch(fail);
@@ -287,22 +443,35 @@
       }, "danger"));
   }
 
+  function crewRow(room, m, refresh, detail) {
+    return h("div", { class: "file", "data-member": m.name },
+      h("div", {}, h("strong", { text: m.name }), document.createTextNode(" "), badge(m.role), isMe(m) ? document.createTextNode(" ") : null, isMe(m) ? youTag() : null,
+        detail ? h("div", { class: "muted small", text: detail }) : null),
+      crewActions(room, m, refresh));
+  }
+
   function crewBox(room, crew) {
     var box = h("div", { class: "box admin-box", id: "crew-box" }, h("h3", { text: "Crew" }),
-      h("p", { class: "muted small", text: "Everyone gets their own link. Anyone with a link can act as that person, so send it only to them. You can replace or remove one without touching anyone else's." }));
-    crew.forEach(function (m) {
-      box.appendChild(h("div", { class: "file", "data-member": m.name },
-        h("div", {}, h("strong", { text: m.name }), document.createTextNode(" "), h("span", { class: "badge " + m.role, text: m.role }),
-          m.title ? h("div", { class: "muted small", text: m.title }) : null),
-        crewActions(room, m, function () { session(room); })));
+      h("p", { class: "muted small", text: "Everyone gets their own link. Anyone with a link can act as that person, so send it only to them. You can replace or remove one without touching anyone else's." }),
+      whoNeedsWhat(!crew.length));
+    if (!crew.some(isMe)) {
+      box.appendChild(h("div", { class: "you-strip" },
+        h("div", {}, h("strong", { text: "You're not in this session's crew." }), h("p", { class: "muted small", text: "Add yourself to go on stage or run the show. It makes a link just for you." })),
+        h("div", { class: "row" }, addMe(room, "host"), addMe(room, "producer"))));
+    }
+    if (!crew.length) { box.appendChild(h("p", { class: "muted small", text: "Nobody yet." })); }
+    crew.slice().sort(function (a, b) { return ROLE_ORDER[a.role] - ROLE_ORDER[b.role]; }).forEach(function (m) {
+      box.appendChild(crewRow(room, m, function () { session(room); }, [m.title, m.email].filter(Boolean).join(" · ")));
     });
     var name = h("input", { id: "crew-name", maxlength: "80", required: true });
     var title = h("input", { id: "crew-title", maxlength: "80" });
     var role = h("select", { id: "crew-role" });
     Object.keys(ROLE_HELP).forEach(function (r) { role.appendChild(h("option", { value: r, text: r.charAt(0).toUpperCase() + r.slice(1) })); });
-    var roleHelp = h("p", { class: "muted small", text: ROLE_HELP[role.value] + "." });
-    role.addEventListener("change", function () { roleHelp.textContent = ROLE_HELP[role.value] + "."; });
-    var form = h("form", { id: "crew-form", class: "admin-form" }, h("h4", { text: "Add someone" }), field("Name", name), field("Title (optional)", title, "Shown on stage."), h("div", { class: "field" }, h("label", { for: "crew-role", text: "Role" }), role, roleHelp), h("button", { class: "btn btn-primary-inline", type: "submit", text: "Add" }));
+    var roleHelp = h("p", { class: "muted small", text: ROLE_LONG[role.value] });
+    role.addEventListener("change", function () { roleHelp.textContent = ROLE_LONG[role.value]; });
+    var form = h("form", { id: "crew-form", class: "admin-form" }, h("h4", { text: "Add a host, producer or guest" }),
+      h("div", { class: "field" }, h("label", { for: "crew-role", text: "Role" }), role, roleHelp),
+      field("Name", name), field("Title (optional)", title, "Shown on stage."), h("button", { class: "btn btn-primary-inline", type: "submit", text: "Add" }));
     form.addEventListener("submit", function (event) {
       event.preventDefault();
       api("/rooms/" + encodeURIComponent(room) + "/crew", "POST", { name: name.value, title: title.value, role: role.value }).then(function () { session(room); saved("Added. Copy their link and send it to them."); }).catch(fail);
@@ -312,54 +481,89 @@
   }
 
   var PEOPLE_ROLES = [
-    ["owner", "Owner", "Signs in here, and can also manage people."],
-    ["admin", "Admin", "Signs in here, and manages sessions and settings."],
-    ["host", "Host", ROLE_HELP.host + ". Joins one session by link."],
-    ["producer", "Producer", ROLE_HELP.producer + ". Joins one session by link."],
-    ["guest", "Guest", ROLE_HELP.guest + ". Joins one session by link."]
+    ["owner", "Owner", "Signs in here. Manages sessions and settings, and adds people."],
+    ["admin", "Admin", "Signs in here. Manages sessions and settings."],
+    ["host", "Host", ROLE_LONG.host],
+    ["producer", "Producer", ROLE_LONG.producer],
+    ["guest", "Guest", ROLE_LONG.guest]
   ];
 
-  function accountRow(a) {
+  function accountRow(a, addSelf) {
+    var you = a.email === myEmail;
     return h("div", { class: "file", "data-account": a.email },
-      h("div", {}, h("strong", { text: a.email }), document.createTextNode(" "), h("span", { class: "badge " + (a.role === "owner" ? "host" : "guest"), text: a.role }),
+      h("div", {}, h("strong", { text: a.email }), document.createTextNode(" "), h("span", { class: "badge " + (a.role === "owner" ? "host" : "guest"), text: a.role }), you ? document.createTextNode(" ") : null, you ? youTag() : null,
         h("div", { class: "muted small", text: (a.hasPassword ? "" : "No password yet. ") + (a.lastLoginAt ? "Last signed in " + new Date(a.lastLoginAt).toLocaleString() : "Hasn't signed in yet") })),
       h("div", { class: "acts" },
+        // Signed in here is not the same as being in a room: this is the way across.
+        you ? h("button", { class: "mini", type: "button", "data-add-self": "1", text: "Add me to a session", title: "Make a host or producer link for you", onclick: addSelf }) : null,
         // Your own password is changed under Your account: this would sign you out and lose the link.
-        a.email === myEmail ? null : armed("Reset password", function () {
+        you ? null : armed("Reset password", function () {
           api("/accounts/" + a.id + "/reset", "POST").then(function (r) { accounts(); showLink(a.email, r.setPasswordUrl); }).catch(fail);
         }),
-        a.email === myEmail ? null : armed("Remove", function () {
+        you ? null : armed("Remove", function () {
           api("/accounts/" + a.id, "DELETE").then(function () { accounts(); saved(a.email + " has been removed and signed out."); }).catch(function (err) {
             if (err.code === "last_owner") { $("admin-error").textContent = "There has to be at least one owner."; show($("admin-error"), true); } else { fail(err); }
           });
         }, "danger")));
   }
 
+  function roleLegend() {
+    var rows = [
+      ["owner", "Signs in", "Everything, including adding people."],
+      ["admin", "Signs in", "Sessions, brand and stream keys."],
+      ["host", "Link to one session", "Goes on stage and runs the show."],
+      ["producer", "Link to one session", "Runs the show, never seen or heard."],
+      ["guest", "Link to one session", "Comes on stage when brought on."],
+      ["attendee", "Nothing to set up", "Registers in VisionCast and watches."]
+    ];
+    var list = h("div", { class: "legend", role: "list" });
+    rows.forEach(function (r) {
+      list.appendChild(h("div", { class: "legend-row", role: "listitem" }, badge(r[0]), h("span", { class: "legend-how", text: r[1] }), h("span", { class: "muted small", text: r[2] })));
+    });
+    return list;
+  }
+
   function accounts() {
     go("accounts");
     Promise.all([api("/accounts"), api("/rooms")]).then(function (results) {
-      var d = results[0], rooms = results[1].rooms;
+      var d = results[0], rooms = results[1].rooms.slice().sort(SORT_FN.smart);
       var page = $("page-accounts");
       page.textContent = "";
       var box = h("div", { class: "box admin-box" }, h("h2", { text: "People" }),
-        h("p", { class: "muted", text: "Owners and admins sign in here. Hosts, producers and guests don't: each has their own link to one session. There's no sign-up, so add people here." }),
+        h("p", { class: "muted", text: "Two kinds of people work here. Owners and admins sign in to manage settings. Hosts, producers and guests don't sign in: each has a link to one session. Attendees aren't listed, because they register in VisionCast." }),
+        roleLegend(),
         h("h3", { text: "Sign in here" }));
-      d.accounts.forEach(function (a) { box.appendChild(accountRow(a)); });
+
+      // Filled in below: Add me to a session fills the form.
+      var addSelf = function () {};
+      d.accounts.forEach(function (a) { box.appendChild(accountRow(a, function () { addSelf(); })); });
+
       box.appendChild(h("h3", { text: "On a session" }));
       if (!d.crew.length) { box.appendChild(h("p", { class: "muted small", text: "No hosts, producers or guests yet." })); }
-      d.crew.forEach(function (m) {
-        box.appendChild(h("div", { class: "file", "data-member": m.name },
-          h("div", {}, h("strong", { text: m.name }), document.createTextNode(" "), h("span", { class: "badge " + m.role, text: m.role }),
-            h("div", { class: "muted small", text: [m.title, m.roomTitle].filter(Boolean).join(" · ") })),
-          crewActions(m.room, m, accounts)));
+      var byRoom = {}, order = [];
+      d.crew.forEach(function (m) { if (!byRoom[m.room]) { byRoom[m.room] = []; order.push(m.room); } byRoom[m.room].push(m); });
+      var known = {};
+      rooms.forEach(function (r) { known[r.id] = r; });
+      order.sort(function (a, b) { return known[a] && known[b] ? SORT_FN.smart(known[a], known[b]) : 0; });
+      order.forEach(function (roomId) {
+        var members = byRoom[roomId].sort(function (a, b) { return ROLE_ORDER[a.role] - ROLE_ORDER[b.role]; });
+        var r = known[roomId];
+        var wrap = h("div", { class: "by-session" },
+          h("div", { class: "by-session-head" }, h("strong", { text: members[0].roomTitle }), r ? statusTag(r) : null,
+            h("button", { class: "mini", type: "button", text: "Open session", onclick: function () { session(roomId); } })));
+        members.forEach(function (m) { wrap.appendChild(crewRow(m.room, m, accounts, m.title)); });
+        box.appendChild(wrap);
       });
 
       var role = h("select", { id: "person-role" });
-      PEOPLE_ROLES.forEach(function (r) { role.appendChild(h("option", { value: r[0], text: r[1] })); });
+      var signIn = h("optgroup", { label: "Signs in to these settings" }), byLink = h("optgroup", { label: "Joins one session by link" });
+      PEOPLE_ROLES.forEach(function (r) { (ROLE_HELP[r[0]] ? byLink : signIn).appendChild(h("option", { value: r[0], text: r[1] })); });
+      role.appendChild(signIn);
+      role.appendChild(byLink);
       role.value = "admin";
       var roleHelp = h("p", { class: "muted small", id: "person-role-help" });
       var room = h("select", { id: "person-room" });
-      rooms.forEach(function (r) { room.appendChild(h("option", { value: r.id, text: r.title })); });
+      rooms.forEach(function (r) { room.appendChild(h("option", { value: r.id, text: r.title + " · " + new Date(r.startsAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) })); });
       var email = h("input", { id: "account-email", type: "email", maxlength: "254" });
       var name = h("input", { id: "account-name", maxlength: "80" });
       var title = h("input", { id: "person-title", maxlength: "80" });
@@ -382,6 +586,14 @@
       role.addEventListener("change", sync);
       sync();
       var form = h("form", { class: "admin-form", id: "person-form" }, h("h3", { text: "Add someone" }), h("div", { class: "field" }, h("label", { for: "person-role", text: "Role" }), role, roleHelp), roomField, noSessions, nameField, emailField, titleField, submit);
+      addSelf = function () {
+        role.value = "host";
+        sync();
+        name.value = mine.name || "";
+        email.value = myEmail;
+        form.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+        (rooms.length ? room : name).focus();
+      };
       form.addEventListener("submit", function (event) {
         event.preventDefault();
         if (ROLE_HELP[role.value]) {
@@ -630,6 +842,7 @@
 
   api("/me").then(function (who) {
     myEmail = who.email;
+    mine = who;
     $("who").textContent = who.email;
     show($("who"), true);
     show($("nav-accounts"), who.role === "owner");

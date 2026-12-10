@@ -1039,6 +1039,8 @@ async fn admin_needs_a_sign_in_and_there_is_no_sign_up() {
     let cookie = c.sign_in().await;
     let (status, body) = c.admin("GET", "/rooms", Some(&cookie), None).await;
     assert_eq!((status, body["rooms"][0]["id"].as_str()), (StatusCode::OK, Some(ROOM)));
+    // The list says who has a link, so a session with no host stands out.
+    assert_eq!(body["rooms"][0]["crew"], json!({"host": 0, "producer": 0, "guest": 0}));
     let (_, detail) = c.admin("GET", &format!("/rooms/{ROOM}"), Some(&cookie), None).await;
     assert_eq!(detail["destinations"].as_array().unwrap().len(), 4);
     assert_eq!(c.admin("PUT", "/brand", Some(&cookie), Some(json!({"accent":"#123abc"}))).await.0, StatusCode::OK);
