@@ -220,7 +220,7 @@ Everything below ran on one Mac, in Docker, with real LiveKit, Egress, S3-compat
 - **Keys:** a known key was absent from pages, the service log and the service's database file; the key-absence checks on event streams are in the service tests.
 - **Fixed from this run:** LiveKit's reports were matched to a platform by host, which blamed the wrong platform when two share a server. They now match on the masked key.
 - **Through VisionCast:** brand and destination settings went through the real service and reached an attendee's page and the RTMP server. These settings have since moved to the service's own `/admin`; see the entry above.
-- **Not tested:** any real YouTube, Meta, X or LinkedIn stream; recording and broadcasting at once at default recorder capacity, which the tests set lower.
+- **Not tested:** any real YouTube, Facebook, X, LinkedIn or Instagram stream; recording and broadcasting at once at default recorder capacity, which the tests set lower.
 
 ## Live studio preview: roles, green room, engagement (`live/`, branch `livekit-rust`, not released) — 2026-11-01
 

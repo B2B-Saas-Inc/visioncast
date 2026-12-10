@@ -324,7 +324,7 @@ Runs from `deploy/live`. See [live/README.md](../live/README.md).
 | Retention | Rooms and what's in them go `LIVE_RETENTION_DAYS` after their end, 90 by default. Your bucket's files don't |
 | Delete a session | At the bottom of its page at `/admin`: keep its recordings in the bucket or delete them too. Its event is unlinked in the studio within a few minutes |
 
-| Platform accounts | YouTube, LinkedIn and X apps at `/admin`, Platform accounts. When a token can't be refreshed (LinkedIn often issues no refresh token), the crew is told to connect again; reconnect before the session |
+| Platform accounts | YouTube, LinkedIn, X and Facebook apps at `/admin`, Platform accounts. Facebook's Page tokens don't expire, but changing the Facebook password or removing the app from the Page cancels them. When a token can't be refreshed (LinkedIn often issues no refresh token), the crew is told to connect again; reconnect before the session |
 
 **Don't change `LIVE_TICKET_KEY` around a session.** It signs every link and seals stream keys and platform tokens, so all links stop working and keys and platform accounts need entering again.
 

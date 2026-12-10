@@ -150,29 +150,31 @@ VisionCast sends each room its sponsors ([docs/sponsors.md](../docs/sponsors.md#
 
 ## Broadcasting to other platforms
 
-Sends the stage to YouTube, Meta, X and LinkedIn over RTMP or RTMPS: the same picture as the audience's, with frames and layout.
+Sends the stage to YouTube, Facebook, X, LinkedIn and Instagram over RTMP or RTMPS: the same picture as the audience's, with frames and layout.
 
-* **Where it's set.** At `/admin`, on the session's page. Keys you reuse can be saved under Saved stream keys. LinkedIn creates a new server and key per scheduled stream, available shortly before the start, so it's per session only.
+* **Where it's set.** At `/admin`, on the session's page. Keys you reuse can be saved under Saved stream keys. LinkedIn creates a new server and key per scheduled stream, available shortly before the start, and Instagram one per stream, so those are per session only.
 * **When it runs.** Turned-on platforms start when someone goes live, in one encode. From the room's Broadcast tab, hosts and producers see each platform's status and can start or stop it. Guests and attendees see none of this.
 * **When one fails.** The others and your audience carry on. The crew sees which one failed.
-* **Going live on the platform.** Sending the stream usually isn't enough. Meta, X and LinkedIn each need you to press Go live on their side, and YouTube does unless auto-start is on. Do that once the stream shows there.
+* **Going live on the platform.** Sending the stream usually isn't enough. Facebook, X, LinkedIn and Instagram each need you to press Go live on their side, and YouTube does unless auto-start is on. Do that once the stream shows there.
 * **Stream keys.** Kept only on this server, encrypted, and never sent to any browser or written to a log.
 * **Addresses.** Only `rtmp://` and `rtmps://`, and never a private address: the recorder runs inside your server's network. `rtmps://` certificates are checked.
 
 ### Going live through a platform's own API
 
-Instead of pasting a stream key, YouTube, LinkedIn and X can be driven through their live APIs, so nobody has to fetch a key or press Go live on the platform. This project doesn't come with API access: whoever deploys it registers their own app with each platform and gets it approved there, then enters its client ID and secret at `/admin`, under Platform accounts, and connects the account once.
+Instead of pasting a stream key, YouTube, LinkedIn, X and Facebook can be driven through their live APIs, so nobody has to fetch a key or press Go live on the platform. This project doesn't come with API access: whoever deploys it registers their own app with each platform and gets it approved there, then enters its client ID and secret at `/admin`, under Platform accounts, and connects the account once.
 
 | Platform | What to get | Scopes asked for | What a session does |
 |---|---|---|---|
 | YouTube | A Google Cloud project with the YouTube Data API v3, and an OAuth client of type Web application. The channel needs live streaming enabled | `youtube` | When it goes live: creates a broadcast (titled like the session, public, unlisted or private as you choose) and a stream, binds them, and streams to it. Auto-start and auto-stop are on, and it's completed when the session ends |
 | LinkedIn | A LinkedIn app approved for the [Live Events API](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/live-video/). Choose a member's profile or a Page before connecting | Member: `openid profile w_member_live r_member_live`. Page: `r_organization_admin w_organization_live r_organization_live` | When it goes live: registers a live event in the region you chose and streams to its RTMPS address. Once the stream arrives and LinkedIn has it, publishes the live post, titled like the session. Ends the event 10 seconds after the stream stops |
 | X | An X app approved for the [Livestream API](https://docs.x.com/livestream-api/introduction), with OAuth 2.0 on as a confidential Web App | `broadcast.read broadcast.write tweet.read users.read offline.access` | Creates a stream source in the region you chose, once, and reuses it. Once the stream arrives, goes live (`POST /2/broadcasts`) with its announcing post, and ends the broadcast when the stream stops |
+| Facebook | A Meta app with Facebook Login, using the [Live Video API](https://developers.facebook.com/docs/live-video-api/). Going live for anyone outside the app's own roles needs Advanced Access to the permissions, which Meta grants through App Review. Connect as an admin of the Page; you choose which Page if there are several. Meta only lets a Page go live once it's at least 60 days old with 100 followers. Pages only: Meta no longer offers the API for profiles or groups | `pages_show_list pages_read_engagement pages_manage_posts publish_video` | When it goes live: creates an unpublished live video on the Page (Graph API v26.0, titled like the session) and streams to its RTMPS address. Once the stream arrives, sets it live, which posts it on the Page. Ends it when the stream stops, leaving the recording on the Page; one that never went live is deleted |
 
-* **The redirect URL** to register with each app is `https://<your live server>/admin/connect/<youtube|linkedin|x>`. Platform accounts shows it with a copy button.
+* **The redirect URL** to register with each app is `https://<your live server>/admin/connect/<youtube|linkedin|x|meta>`. Platform accounts shows it with a copy button.
+* **Instagram stays manual.** Meta offers no public API for starting an Instagram Live, so Instagram is a stream-key platform only: on the web, Create, then Live video, gives a stream URL and key for that one stream (professional accounts), and someone presses Go live in Instagram once the preview shows.
 * **Per session**, turn the platform on and tick "Go live through the connected account". The room's Broadcast tab then links to where it's being watched.
-* **Secrets.** Client secrets and tokens are encrypted like stream keys and never returned by any API or sent to a browser. Tokens are refreshed when they're about to expire; when that can't be done (LinkedIn often issues no refresh token), the crew is told to connect again. Changing the client ID or secret, or LinkedIn's member or Page choice, forgets the sign-in.
-* **Limits that are the platform's.** LinkedIn takes at most 1080p30 at 6 Mbps and 4 hours, and discards an event that gets no stream within an hour. LinkedIn's development tier allows about 100 calls a day. X ends a broadcast that gets no video for 5 minutes. The old `/2/users/:id/...` routes X retires on 1 January 2027 aren't used.
+* **Secrets.** Client secrets and tokens are encrypted like stream keys and never returned by any API or sent to a browser. Tokens are refreshed when they're about to expire; when that can't be done (LinkedIn often issues no refresh token), the crew is told to connect again. Facebook's sign-in is swapped for a long-lived token on connecting, and the Page tokens that gives don't expire; changing the Facebook password or removing the app from the Page cancels them. Changing the client ID or secret, or LinkedIn's member or Page choice, forgets the sign-in. Facebook's App ID and App Secret are its client ID and secret.
+* **Limits that are the platform's.** LinkedIn takes at most 1080p30 at 6 Mbps and 4 hours, and discards an event that gets no stream within an hour. LinkedIn's development tier allows about 100 calls a day. X ends a broadcast that gets no video for 5 minutes. The old `/2/users/:id/...` routes X retires on 1 January 2027 aren't used. Facebook takes up to 1080p60 and 8 hours per live video.
 
 Each recording and each broadcast is its own recorder process, and Egress reserves 4 CPUs' worth of capacity for each by default. To record and broadcast at once, plan on at least 16 vCPUs: see [Capacity](#capacity). Adding more platforms to a broadcast doesn't add an encode, but does add upload bandwidth. Captions take a little of Egress's capacity per speaker, and about 2 CPU threads per transcription running at once.
 
@@ -320,7 +322,7 @@ Everything under `/v1` needs `Authorization: Bearer <LIVE_SERVICE_SECRET>`. All 
 | `POST /v1/rooms/{room}/reopen` | An ended session back to not live. `409 on_air` while it's live |
 | `GET /v1/deleted-rooms` | `{rooms: [{id, deletedAt}]}`: sessions deleted at `/admin`, newest first, kept as long as `LIVE_RETENTION_DAYS`. Making a room again with `PUT` takes it off |
 | `POST /v1/rooms/{room}/tickets` `{identity}` | `{id, joinUrl}`, the same link every time |
-| `PUT /v1/rooms/{room}/destinations` `{destinations: [{platform, server, key, armed, clearKey, connected}]}` | Saves those platforms. An empty key keeps the one there. `connected` goes live through the account connected at `/admin` (YouTube, LinkedIn and X), and is refused with `platform_not_connected` when there isn't one. The answer never has a key |
+| `PUT /v1/rooms/{room}/destinations` `{destinations: [{platform, server, key, armed, clearKey, connected}]}` | Saves those platforms. An empty key keeps the one there. `connected` goes live through the account connected at `/admin` (YouTube, LinkedIn, X and Facebook, whose `platform` is `meta`), and is refused with `platform_not_connected` when there isn't one. The answer never has a key |
 | `GET /v1/rooms/{room}/destinations` | `{destinations: [{platform, label, server, armed, status, error, key, connectable, connected, account, link}]}`, where `key` is `own`, `saved` or `none`, `account` is the connected account's name and `link` is where it's being watched |
 | `GET`, `PUT /v1/saved-destinations` | Servers and keys kept for every session. Not LinkedIn |
 | `GET /v1/brand` | The brand |
@@ -377,7 +379,7 @@ Set by `deploy/live/compose.yaml` and `.env`.
 | `CAPTIONS_THREADS`, `CAPTIONS_CONCURRENCY` | For the captions container: CPU threads per transcription, and how many at once. Default 2 and 2 |
 | `WHISPER_MODEL`, `WHISPER_LANGUAGE` | The model file in `deploy/live/models`, and its language. Default `ggml-base.en.bin` and `en` |
 | `LIVE_RTMP_ALLOW_PRIVATE` | `1` lets broadcasts go to private addresses. Local testing only |
-| `LIVE_PLATFORM_API_BASE` | Sends every YouTube, LinkedIn and X API call to this origin instead, without waits. Tests only: never set it on a real server |
+| `LIVE_PLATFORM_API_BASE` | Sends every YouTube, LinkedIn, X and Facebook API call to this origin instead, without waits. Tests only: never set it on a real server |
 | `LIVE_DB_PATH` | SQLite file. Default `/data/live.sqlite3` |
 | `LIVE_UPLOAD_DIR`, `LIVE_MAX_UPLOAD_MB` | Where uploaded files go, and the size limit. Default `/data/uploads` and 500 MB |
 | `LIVE_MAX_VIDEO_MB` | The size limit for videos played on the stage. Default 8192 |

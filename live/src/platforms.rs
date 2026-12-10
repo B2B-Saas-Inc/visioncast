@@ -1,4 +1,5 @@
-//! Going live through a platform's own API: YouTube Live, LinkedIn Live and X's Livestream API.
+//! Going live through a platform's own API: YouTube Live, LinkedIn Live, X's Livestream API and
+//! Facebook's Live Video API.
 //!
 //! Pasting a stream key still works for every platform. This is the other way: whoever runs this
 //! server registers their own app with the platform, gets API access from it themselves, and enters
@@ -10,6 +11,8 @@
 //!   that puts it in the feed is published, and the event is ended after the session.
 //! * X: a stream source, made once and reused. Once the stream arrives the broadcast goes live
 //!   (with its announcing post), and it's ended after the session.
+//! * Facebook: an unpublished live video on a Page. Once the stream arrives it's set live, which
+//!   posts it on the Page, and it's ended after the session. (Instagram has no public API for this.)
 //!
 //! Client secrets and tokens are sealed like stream keys and never leave: the API shows only the
 //! account's name and whether a secret is set.
@@ -42,7 +45,10 @@ pub struct Provider {
     help: &'static str,
 }
 
-pub const PROVIDERS: [Provider; 3] = [
+/// Facebook's Graph API, at a version Meta supports until at least mid-2028.
+const GRAPH: &str = "https://graph.facebook.com/v26.0";
+
+pub const PROVIDERS: [Provider; 4] = [
     Provider {
         id: "youtube", label: "YouTube",
         authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token",
@@ -60,6 +66,12 @@ pub const PROVIDERS: [Provider; 3] = [
         authorize: "https://x.com/i/oauth2/authorize", token: "https://api.x.com/2/oauth2/token",
         pkce: true, basic_auth: true,
         help: "An X app approved for the Livestream API (request it with X's Livestream API access form), with OAuth 2.0 on as a confidential Web App. The account must be allowed to go live.",
+    },
+    Provider {
+        id: "meta", label: "Facebook",
+        authorize: "https://www.facebook.com/v26.0/dialog/oauth", token: "https://graph.facebook.com/v26.0/oauth/access_token",
+        pkce: false, basic_auth: false,
+        help: "A Meta app with Facebook Login and the publish_video, pages_manage_posts, pages_read_engagement and pages_show_list permissions (Advanced Access needs Meta's App Review). Connect as an admin of the Page; Meta only lets Pages at least 60 days old with 100 followers go live. Instagram has no public API for going live, so it stays a stream key from its own app.",
     },
 ];
 
@@ -83,7 +95,7 @@ struct AppSettings {
     privacy: String,
     /// LinkedIn: `member` or `organization`, decided before connecting: the scopes differ.
     target: String,
-    /// LinkedIn: the Page to go live on, of those the connected admin manages.
+    /// LinkedIn or Facebook: the Page to go live on, of those the connected admin manages.
     owner: String,
     /// LinkedIn's ingest region, or X's (an AWS-style code such as `us-west-1`).
     region: String,
@@ -92,8 +104,11 @@ struct AppSettings {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Owner {
+    /// LinkedIn's URN, or a Facebook Page's ID.
     urn: String,
     name: String,
+    /// Facebook: the Page's own token, which doesn't expire. Sealed.
+    token: String,
 }
 
 /// A connected account. Tokens are sealed.
@@ -105,7 +120,7 @@ struct Grant {
     expires_at: i64,
     /// Who it is, to show on `/admin`.
     account: String,
-    /// LinkedIn: who can own a live event, the member or the Pages they administer.
+    /// LinkedIn: who can own a live event, the member or the Pages they administer. Facebook: the Pages.
     owners: Vec<Owner>,
     /// X: the stream source, made once and reused. Its full address is sealed.
     source_id: String,
@@ -220,7 +235,9 @@ pub async fn put_app(State(app): State<Arc<AppState>>, Extension(actor): Extensi
         && (body.privacy.is_empty() || YOUTUBE_PRIVACY.contains(&body.privacy.as_str()))
         && (body.target.is_empty() || ["member", "organization"].contains(&body.target.as_str()))
         && plain(&body.owner, 200)
-        && (body.owner.is_empty() || body.owner.starts_with("urn:li:"))
+        && (body.owner.is_empty()
+            || (p.id == "linkedin" && body.owner.starts_with("urn:li:"))
+            || (p.id == "meta" && body.owner.chars().all(|c| c.is_ascii_digit())))
         && plain(&body.region, 40)
         && (p.id != "linkedin" || body.region.is_empty() || LINKEDIN_REGIONS.contains(&body.region.as_str()))
         && (p.id != "x" || body.region.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
@@ -252,6 +269,7 @@ fn scopes(platform: &str, s: &AppSettings) -> &'static str {
         "youtube" => "https://www.googleapis.com/auth/youtube",
         "linkedin" if s.target == "organization" => "r_organization_admin w_organization_live r_organization_live",
         "linkedin" => "openid profile w_member_live r_member_live",
+        "meta" => "pages_show_list,pages_read_engagement,pages_manage_posts,publish_video",
         _ => "broadcast.read broadcast.write tweet.read users.read offline.access",
     }
 }
@@ -388,7 +406,7 @@ async fn finish_sign_in(app: &AppState, platform: &str, code: &str, verifier: &s
             let (_, body) = send(app, &token, reqwest::Method::GET, "https://api.linkedin.com/v2/organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED&projection=(elements*(organization,organization~(localizedName)))", None).await?;
             for e in body["elements"].as_array().into_iter().flatten() {
                 if let Some(urn) = e["organization"].as_str() {
-                    g.owners.push(Owner { urn: urn.into(), name: e["organization~"]["localizedName"].as_str().unwrap_or(urn).into() });
+                    g.owners.push(Owner { urn: urn.into(), name: e["organization~"]["localizedName"].as_str().unwrap_or(urn).into(), ..Default::default() });
                 }
             }
             if g.owners.is_empty() {
@@ -400,8 +418,30 @@ async fn finish_sign_in(app: &AppState, platform: &str, code: &str, verifier: &s
             let (_, body) = send(app, &token, reqwest::Method::GET, "https://api.linkedin.com/v2/userinfo", None).await?;
             let id = body["sub"].as_str().ok_or("no member ID")?;
             let name = body["name"].as_str().unwrap_or(id).to_string();
-            g.owners.push(Owner { urn: format!("urn:li:person:{id}"), name: name.clone() });
+            g.owners.push(Owner { urn: format!("urn:li:person:{id}"), name: name.clone(), ..Default::default() });
             g.account = name;
+        }
+        "meta" => {
+            // The sign-in's token lasts an hour or two. Swapped for a long-lived one, the Page tokens it
+            // gives don't expire, so there's nothing to refresh.
+            let long = token_request(app, platform, vec![("grant_type", "fb_exchange_token".into()), ("fb_exchange_token", token.clone())]).await?;
+            g.access = seal(app, &long.access_token);
+            g.refresh = String::new();
+            g.expires_at = 0;
+            let (_, body) = send(app, &long.access_token, reqwest::Method::GET, &format!("{GRAPH}/me/accounts?fields=id,name,access_token,tasks&limit=100"), None).await?;
+            for page in body["data"].as_array().into_iter().flatten() {
+                let (Some(id), Some(page_token)) = (page["id"].as_str(), page["access_token"].as_str()) else { continue };
+                // Someone who can't post on the Page can't go live on it either.
+                let tasks = page["tasks"].as_array();
+                if tasks.is_some_and(|t| !t.iter().any(|t| t == "CREATE_CONTENT")) || !id.chars().all(|c| c.is_ascii_digit()) {
+                    continue;
+                }
+                g.owners.push(Owner { urn: id.into(), name: page["name"].as_str().unwrap_or(id).chars().take(200).collect(), token: seal(app, page_token) });
+            }
+            if g.owners.is_empty() {
+                return Err("that Facebook account doesn't manage any Page it can post on".into());
+            }
+            g.account = g.owners.iter().map(|o| o.name.as_str()).collect::<Vec<_>>().join(", ");
         }
         _ => {
             let (_, body) = send(app, &token, reqwest::Method::GET, "https://api.x.com/2/users/me", None).await?;
@@ -415,6 +455,9 @@ async fn finish_sign_in(app: &AppState, platform: &str, code: &str, verifier: &s
 /// A current access token, refreshed first if it's about to run out.
 async fn access_token(app: &AppState, platform: &str) -> Result<String, String> {
     let mut g = grant(app, platform).ok_or("Connect the account in Live settings, under Platform accounts.")?;
+    if platform == "meta" {
+        return facebook_page(app).and_then(|p| unseal(app, &p.token)).ok_or_else(|| "The Page's sign-in can't be read. Connect the account again.".to_string());
+    }
     if g.expires_at == 0 || g.expires_at > now() + 120 {
         return unseal(app, &g.access).ok_or_else(|| "The sign-in can't be read. Connect the account again.".to_string());
     }
@@ -497,6 +540,7 @@ pub async fn prepare(app: &Arc<AppState>, room: &str, platform: &str) -> Result<
         "youtube" => prepare_youtube(app, room, &token).await,
         "linkedin" => prepare_linkedin(app, room, &token).await,
         "x" => prepare_x(app, &token).await,
+        "meta" => prepare_facebook(app, room, &token).await,
         _ => Err("unknown platform".into()),
     };
     match made {
@@ -506,6 +550,7 @@ pub async fn prepare(app: &Arc<AppState>, room: &str, platform: &str) -> Result<
             Err(match platform {
                 "youtube" => "YouTube didn't create the broadcast. Check that live streaming is enabled on the channel.",
                 "linkedin" => "LinkedIn didn't create the live event. Check that the app has Live Events API access.",
+                "meta" => "Facebook didn't create the live video. Check that the app has publish_video and the Page permissions, and that the Page can go live (60 days old, 100 followers).",
                 _ => "X didn't create a stream source. Check that the app has Livestream API access.",
             }
             .into())
@@ -555,6 +600,23 @@ async fn prepare_linkedin(app: &AppState, _room: &str, token: &str) -> Result<Ru
     Ok(Run { url: seal(app, &url), event: asset, ..Default::default() })
 }
 
+/// The Page chosen at `/admin`, or the first one the connected admin manages.
+fn facebook_page(app: &AppState) -> Option<Owner> {
+    let g = grant(app, "meta")?;
+    let chosen = settings(app, "meta").owner;
+    g.owners.iter().find(|o| o.urn == chosen).or(g.owners.first()).cloned()
+}
+
+async fn prepare_facebook(app: &AppState, room: &str, token: &str) -> Result<Run, String> {
+    let page = facebook_page(app).ok_or("no Page")?;
+    let title = title(app, room);
+    // Unpublished until the stream arrives, so a stream that never gets there leaves nothing on the Page.
+    let (_, out) = send(app, token, reqwest::Method::POST, &format!("{GRAPH}/{}/live_videos", page.urn), Some(json!({ "status": "UNPUBLISHED", "title": title, "description": title }))).await?;
+    let id = out["id"].as_str().filter(|id| id.chars().all(|c| c.is_ascii_digit())).ok_or("no live video ID")?.to_string();
+    let url = out["secure_stream_url"].as_str().filter(|u| !u.is_empty()).or_else(|| out["stream_url"].as_str()).ok_or("no stream URL")?;
+    Ok(Run { url: seal(app, url), event: id, ..Default::default() })
+}
+
 async fn prepare_x(app: &AppState, token: &str) -> Result<Run, String> {
     let mut g = grant(app, "x").ok_or("not connected")?;
     let url = match unseal(app, &g.source_url).filter(|_| !g.source_id.is_empty()) {
@@ -588,6 +650,7 @@ pub async fn went_live(app: Arc<AppState>, room: String, platform: String) {
         Ok(token) => match platform.as_str() {
             "linkedin" => publish_linkedin(&app, &room, &token, &r.event).await,
             "x" => publish_x(&app, &room, &token).await,
+            "meta" => publish_facebook(&app, &token, &r.event).await,
             _ => return,
         },
     };
@@ -606,6 +669,7 @@ pub async fn went_live(app: Arc<AppState>, room: String, platform: String) {
             tracing::warn!(%platform, error = %err, "publishing on the platform failed");
             let message = match platform.as_str() {
                 "linkedin" => "The stream reached LinkedIn but its post wasn't published. It isn't visible there.",
+                "meta" => "The stream reached Facebook but the live video wasn't published. It isn't visible there.",
                 _ => "The stream reached X but the broadcast didn't go live there.",
             };
             let _ = crate::broadcast::note(&app, &room, &platform, message).await;
@@ -651,6 +715,27 @@ async fn publish_linkedin(app: &AppState, room: &str, token: &str, asset: &str) 
     Ok((post.clone(), if post.is_empty() { String::new() } else { format!("https://www.linkedin.com/video/live/{urn}") }))
 }
 
+async fn publish_facebook(app: &AppState, token: &str, id: &str) -> Result<(String, String), String> {
+    let mut published = false;
+    for _ in 0..6 {
+        // Facebook may not have seen the stream yet: try again.
+        let (status, _, _) = send_full(app, token, reqwest::Method::POST, &format!("{GRAPH}/{id}"), Some(json!({ "status": "LIVE_NOW" }))).await?;
+        if status.is_success() {
+            published = true;
+            break;
+        }
+        pause(app, 5).await;
+    }
+    if !published {
+        return Err("the live video never went live".into());
+    }
+    let link = match send(app, token, reqwest::Method::GET, &format!("{GRAPH}/{id}?fields=permalink_url"), None).await {
+        Ok((_, v)) => v["permalink_url"].as_str().map(|p| if p.starts_with('/') { format!("https://www.facebook.com{p}") } else { p.to_string() }).unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    Ok((String::new(), link))
+}
+
 async fn publish_x(app: &AppState, room: &str, token: &str) -> Result<(String, String), String> {
     let source = grant(app, "x").map(|g| g.source_id).unwrap_or_default();
     let body = json!({ "source_id": source, "title": title(app, room) });
@@ -690,6 +775,9 @@ async fn end_run(app: &AppState, room: &str, platform: &str, r: Run, wait: bool)
             }
             send(app, &token, reqwest::Method::POST, "https://api.linkedin.com/v2/liveAssetActions?action=end", Some(json!({ "asset": r.event }))).await.map(|_| ())
         }
+        // Ended, it stays on the Page as a video. Never published, it's simply removed.
+        "meta" if !r.event.is_empty() && r.published => send(app, &token, reqwest::Method::POST, &format!("{GRAPH}/{}?end_live_video=true", r.event), None).await.map(|_| ()),
+        "meta" if !r.event.is_empty() => send(app, &token, reqwest::Method::DELETE, &format!("{GRAPH}/{}", r.event), None).await.map(|_| ()),
         "x" if !r.stream.is_empty() => send(app, &token, reqwest::Method::PUT, &format!("https://api.x.com/2/broadcasts/{}/state", r.stream), Some(json!({ "state": "END" }))).await.map(|_| ()),
         _ => Ok(()),
     };

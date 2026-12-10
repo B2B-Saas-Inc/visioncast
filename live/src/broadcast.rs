@@ -64,15 +64,17 @@ struct Platform {
     help: &'static str,
 }
 
-const CATALOGUE: [Platform; 4] = [
+const CATALOGUE: [Platform; 5] = [
     Platform { id: "youtube", label: "YouTube", server: "rtmps://a.rtmps.youtube.com/live2", reusable: true,
         help: "From YouTube Studio's Go live page, under Stream settings. YouTube starts by itself only if auto-start is on there." },
-    Platform { id: "meta", label: "Meta", server: "rtmps://live-api-s.facebook.com:443/rtmp", reusable: true,
-        help: "From Live Producer, under Streaming software. You press Go live there once the stream shows." },
+    Platform { id: "meta", label: "Facebook", server: "rtmps://live-api-s.facebook.com:443/rtmp", reusable: true,
+        help: "From Facebook's Live Producer, under Streaming software. You press Go live there once the stream shows. Or connect a Facebook app under Platform accounts and it's all done for you. Instagram has no API for going live, so it's below, by stream key." },
     Platform { id: "x", label: "X", server: "", reusable: true,
         help: "From Media Studio's Producer, under Sources: create an RTMP source near your server. You press Go live there. X may require a paid plan." },
     Platform { id: "linkedin", label: "LinkedIn", server: "", reusable: false,
         help: "From Live Studio: Prepare to go live, then Get URL. LinkedIn only gives these out one or two hours before a scheduled stream, for that stream. You press Go live there. Your Page or Profile needs LinkedIn Live access. Or connect a LinkedIn app under Platform accounts and it's all done for you." },
+    Platform { id: "instagram", label: "Instagram", server: "", reusable: false,
+        help: "From Instagram on the web: Create, then Live video, then copy the stream URL and key. A professional account is needed. Instagram issues them per stream, so set them shortly before going live, and press Go live in Instagram once the preview shows. Instagram has no public API to do this for you." },
 ];
 
 fn saved(app: &AppState, platform: &str) -> Saved {

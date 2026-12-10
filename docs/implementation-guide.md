@@ -40,7 +40,7 @@ www.example.com (your site)                 webinars.example.com (this platform)
 
 Optional, on its own server (section 9.2):
 live.example.com    /{slug}, /{slug}/lobby, /{slug}/green-room, /login, /admin
-rtc.example.com     LiveKit media; recorder ──> your bucket, and RTMP to YouTube, Meta, X, LinkedIn
+rtc.example.com     LiveKit media; recorder ──> your bucket, and RTMP to YouTube, Facebook, X, LinkedIn, Instagram
 ```
 
 The platform stores events, occurrences, people, registrations and consents, and emits
@@ -618,7 +618,7 @@ late.
 
 ### 9.2 Your own live video: LiveKit add-on [Supported] [Preview]
 
-Optional. Zoom and the other hosting providers keep working without it. It runs live sessions on a separate server of yours: a studio with a green room, hosts, producers and guests, screen sharing, frames and on-screen graphics, holding graphics, videos on the stage (uploaded or from a CDN link, up to whole pre-recorded sessions), polls, moderated chat and Q&A, live captions, recording at 1080p, and broadcasting to YouTube, Meta, X and LinkedIn, by stream key or through YouTube's, LinkedIn's and X's own live APIs with an app you register with each platform (Platform accounts at `/admin`). Sponsors placed in `lobby` or `live_room` appear in a strip under the stage. Full reference: [live/README.md](../live/README.md).
+Optional. Zoom and the other hosting providers keep working without it. It runs live sessions on a separate server of yours: a studio with a green room, hosts, producers and guests, screen sharing, frames and on-screen graphics, holding graphics, videos on the stage (uploaded or from a CDN link, up to whole pre-recorded sessions), polls, moderated chat and Q&A, live captions, recording at 1080p, and broadcasting to YouTube, Facebook, X, LinkedIn and Instagram, by stream key or through YouTube's, LinkedIn's, X's and Facebook's own live APIs (Instagram has none) with an app you register with each platform (Platform accounts at `/admin`). Sponsors placed in `lobby` or `live_room` appear in a strip under the stage. Full reference: [live/README.md](../live/README.md).
 
 **Starting from nothing?** [deploy/quickstart/install.sh](../deploy/quickstart/install.sh) puts the studio and live rooms on one server with your brand. See [branding.md](branding.md). The rest of this section adds live rooms to a VisionCast you already run.
 

@@ -108,7 +108,7 @@
 <section class="panel" id="live-settings">
   <div class="panel-head"><h2>Brand and stream keys</h2></div>
   <div class="panel-body">
-    <p class="help">Your logo, colours and fonts, and stream keys or connected accounts for YouTube, Meta, X and LinkedIn, are kept on your live server, in one place. This signs you in there.</p>
+    <p class="help">Your logo, colours and fonts, and stream keys or connected accounts for YouTube, Facebook, X, LinkedIn and Instagram, are kept on your live server, in one place. This signs you in there.</p>
     <form method="post" action="{% url 'studio:hosting-account-edit' pk=account.pk %}" target="_blank">
       {% csrf_token %}<input type="hidden" name="step" value="live_settings">
       <div class="form-actions"><button class="btn" type="submit">Open live settings</button></div>

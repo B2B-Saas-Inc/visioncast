@@ -127,8 +127,8 @@ Released in 0.4.0-pre. Tested on a real LiveKit stack in real browsers, on one m
 - Certificates, firewalls and real networks: `deploy/live/verify-public.sh`.
 - People on networks that only allow port 443: `live/tests/turn/check.cjs` against your server (a TURN relay over TLS on 443 through Traefik, with LiveKit's credentials).
 - A real session with real attendees.
-- A real stream to YouTube, Meta, X and LinkedIn. So far only a local RTMP server has received one, over RTMP and RTMPS.
-- Going live through YouTube's, LinkedIn's and X's own APIs (Platform accounts at `/admin`). Each needs the deployer's own app approved by that platform (LinkedIn's Live Events API and X's Livestream API are gated), and so far has run only against a fake platform in the live service's tests.
+- A real stream to YouTube, Facebook, X, LinkedIn and Instagram. So far only a local RTMP server has received one, over RTMP and RTMPS.
+- Going live through YouTube's, LinkedIn's, X's and Facebook's own APIs (Platform accounts at `/admin`). Each needs the deployer's own app approved by that platform (LinkedIn's Live Events API and X's Livestream API are gated, and Facebook's `publish_video` and Page permissions need Meta's App Review), and so far has run only against a fake platform in the live service's tests.
 - Amazon S3. DigitalOcean Spaces has taken recordings and speakers' own copies (in multipart uploads), served them on signed links, and had them listed and deleted, in production; a strict local S3-compatible server has taken captions as well.
 - A load test on your own server: `live/tests/load/run.sh`. So far, on a laptop sharing its CPU with the load: 1,000 event streams and 100 simulated media viewers ([validation.md](validation.md)). No real browsers at that scale, and no recording under load.
 - Safari itself, and real phones. So far: Playwright's WebKit build, including screen sharing, and phone screens in desktop browsers. Publishing a camera or microphone from Safari, and a transparent WebM graphic on a Safari viewer's screen, haven't been checked.
