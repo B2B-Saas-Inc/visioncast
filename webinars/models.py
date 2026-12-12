@@ -288,6 +288,7 @@ class Occurrence(TimestampedModel):
     # Private links: never exposed in public APIs, only in trusted webhook deliveries.
     join_url = models.URLField(max_length=1000, blank=True)
     waiting_room_url = models.URLField(max_length=1000, blank=True)
+    recording_source = models.CharField(max_length=600, blank=True)
     recording_url = models.URLField(max_length=1000, blank=True)
     recording_published_at = models.DateTimeField(null=True, blank=True)
     registration_open = models.BooleanField(default=True)
@@ -1039,6 +1040,7 @@ class AttendanceImport(models.Model):
     occurrence = models.ForeignKey(Occurrence, on_delete=models.CASCADE, related_name="attendance_imports")
     source = models.CharField(max_length=16, choices=Source.choices)
     state = models.CharField(max_length=16, choices=State.choices, default=State.PENDING)
+    admission_generation = models.PositiveIntegerField(default=1)
     # False when the provider list was cut short (page cap): rows may be missing.
     complete = models.BooleanField(default=True)
     row_count = models.PositiveIntegerField(default=0)

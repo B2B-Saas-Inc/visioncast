@@ -68,7 +68,7 @@ def studio_view(perm=None, write_perm=None, methods=("GET", "POST")):
                 return redirect_to_login(request.get_full_path(), settings.LOGIN_URL)
             if not is_studio_user(request.user):
                 return forbidden(request, "Your account has no studio role yet. Ask a superuser to assign one.")
-            if request.method not in methods and request.method not in ("HEAD", "OPTIONS"):
+            if request.method not in methods:
                 response = forbidden(request, "That action isn't available here.")
                 response.status_code = 405
                 response["Allow"] = ", ".join(methods)

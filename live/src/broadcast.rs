@@ -38,6 +38,7 @@ struct Destination {
     /// The address as LiveKit reports it, with the key masked to its first and last few
     /// characters. For matching LiveKit's reports back to a platform.
     masked: String,
+    active_url: String, // sealed destination actually submitted, independent of settings edits
     /// Goes out when the session goes live.
     armed: bool,
     /// Uses the platform account connected on `/admin` instead of a server and key: the session
@@ -289,6 +290,8 @@ pub async fn put_destinations(State(app): State<Arc<AppState>>, Path(room): Path
     if !body.destinations.iter().all(valid_row) {
         return Err(ApiError(StatusCode::BAD_REQUEST, "invalid_destination"));
     }
+    let hub = app.hub(&room)?;
+    let _show = hub.show_lock.lock().await;
     let existing = destinations(&app, &room)?;
     let mut changes = vec![];
     for d in body.destinations {
@@ -391,6 +394,7 @@ async fn start_armed(app: &Arc<AppState>, room: &str) -> ApiResult<()> {
                 d.error = "That server address can't be used. Check it in the settings.".into();
             }
             Some(url) => {
+                d.active_url = seal(app, &url);
                 d.masked = masked(&url);
                 urls.push(url);
                 d.status = "starting".into();
@@ -451,6 +455,7 @@ async fn send_to(app: &Arc<AppState>, room: &str, platform: &str) -> ApiResult<(
         save(app, room, d)?;
         return Ok(());
     }
+    d.active_url = seal(app, &url);
     d.masked = masked(&url);
     d.status = "starting".into();
     d.error.clear();
@@ -484,22 +489,32 @@ async fn send_to(app: &Arc<AppState>, room: &str, platform: &str) -> ApiResult<(
 
 async fn stop_sending(app: &Arc<AppState>, room: &str, platform: &str) -> ApiResult<()> {
     let mut rows = destinations(app, room)?;
-    let others_on = rows.iter().any(|d| d.platform != platform && matches!(d.status.as_str(), "starting" | "live"));
+    let others_on = rows.iter().any(|d| d.platform != platform && matches!(d.status.as_str(), "starting" | "live" | "stop_failed"));
     let Some(d) = rows.iter_mut().find(|d| d.platform == platform) else {
         return Err(ApiError(StatusCode::NOT_FOUND, "not_found"));
     };
     if let Some(id) = egress_id(app, room)? {
         let result = if others_on {
-            match full_url(app, room, d) {
+            let url = if d.active_url.is_empty() {
+                full_url(app, room, d).filter(|url| masked(url) == d.masked)
+            } else {
+                unseal(app, &d.active_url)
+            };
+            match url {
                 Some(url) => app.backend.update_broadcast(&id, vec![], vec![url]).await,
-                None => Ok(()),
+                None => Err(crate::backend::BackendError("unknown active destination".into())),
             }
         } else {
-            app.store.del_doc(room, "broadcast", "egress")?;
             app.backend.stop_egress(&id).await
         };
         if let Err(err) = result {
             tracing::warn!(error = %err.0, "could not stop sending");
+            stop_failed(app, room, d)?;
+            tell_crew(app, room)?;
+            return Err(ApiError(StatusCode::BAD_GATEWAY, "broadcast_stop_failed"));
+        }
+        if !others_on {
+            app.store.del_doc(room, "broadcast", "egress")?;
         }
     }
     d.status = "off".into();
@@ -517,6 +532,9 @@ pub async fn toggle(app: &Arc<AppState>, room: &str, platform: &str, on: bool, l
     let Some(d) = rows.iter_mut().find(|d| d.platform == platform) else {
         return Err(ApiError(StatusCode::NOT_FOUND, "not_found"));
     };
+    if on && matches!(d.status.as_str(), "stop_failed" | "live" | "starting") {
+        return Err(ApiError(StatusCode::CONFLICT, "already_sending"));
+    }
     d.armed = on;
     save(app, room, d)?;
     if live {
@@ -538,16 +556,24 @@ pub async fn note(app: &Arc<AppState>, room: &str, platform: &str, error: &str) 
 }
 
 /// The session ended: stop everything.
-pub async fn stop(app: &Arc<AppState>, room: &str) {
-    if let Ok(Some(id)) = egress_id(app, room) {
-        let _ = app.store.del_doc(room, "broadcast", "egress");
+pub async fn stop(app: &Arc<AppState>, room: &str) -> ApiResult<()> {
+    if let Some(id) = egress_id(app, room)? {
         if let Err(err) = app.backend.stop_egress(&id).await {
             tracing::warn!(error = %err.0, "could not stop the broadcast");
+            for mut d in destinations(app, room)? {
+                if matches!(d.status.as_str(), "starting" | "live" | "stop_failed") {
+                    stop_failed(app, room, &mut d)?;
+                }
+            }
+            tell_crew(app, room)?;
+            return Err(ApiError(StatusCode::BAD_GATEWAY, "broadcast_stop_failed"));
         }
+        app.store.del_doc(room, "broadcast", "egress")?;
     }
-    if let Ok(rows) = destinations(app, room) {
-        for mut d in rows {
-            if d.status == "starting" || d.status == "live" {
+    {
+        for mut d in destinations(app, room)? {
+            if matches!(d.status.as_str(), "starting" | "live" | "stop_failed") {
+                d.error.clear();
                 d.status = "off".into();
                 let _ = save(app, room, &d);
             }
@@ -556,7 +582,13 @@ pub async fn stop(app: &Arc<AppState>, room: &str) {
             }
         }
     }
-    let _ = tell_crew(app, room);
+    tell_crew(app, room)
+}
+
+fn stop_failed(app: &AppState, room: &str, d: &mut Destination) -> ApiResult<()> {
+    d.status = "stop_failed".into();
+    d.error = "Stop was not confirmed. This destination may still be live. Retry Stop.".into();
+    save(app, room, d)
 }
 
 pub fn is_broadcast(app: &AppState, info: &proto::EgressInfo) -> bool {
@@ -573,14 +605,17 @@ pub async fn on_egress_update(app: &Arc<AppState>, info: &proto::EgressInfo) -> 
         proto::EgressStatus::try_from(info.status),
         Ok(proto::EgressStatus::EgressComplete | proto::EgressStatus::EgressFailed | proto::EgressStatus::EgressAborted | proto::EgressStatus::EgressLimitReached)
     );
-    let current = egress_id(app, room)?;
-    let is_current = current.as_deref() == Some(info.egress_id.as_str());
+    let hub = app.hub(room)?;
+    let _show = hub.show_lock.lock().await;
+    if egress_id(app, room)?.as_deref() != Some(info.egress_id.as_str()) {
+        return Ok(());
+    }
     for mut d in destinations(app, room)? {
         let before = d.status.clone();
         let report = info.stream_results.iter().rev().find(|r| same_destination(&r.url, &d.masked));
         if let Some(r) = report {
             match proto::stream_info::Status::try_from(r.status) {
-                Ok(proto::stream_info::Status::Active) if d.status != "off" => d.status = "live".into(),
+                Ok(proto::stream_info::Status::Active) if matches!(d.status.as_str(), "starting" | "live") => d.status = "live".into(),
                 Ok(proto::stream_info::Status::Failed) if d.status != "off" => {
                     d.status = "failed".into();
                     d.error = "The platform didn't accept the stream. Check its stream key, and that its event is ready.".into();
@@ -589,7 +624,7 @@ pub async fn on_egress_update(app: &Arc<AppState>, info: &proto::EgressInfo) -> 
                 _ => {}
             }
         }
-        if over && is_current && matches!(d.status.as_str(), "starting" | "live") {
+        if over && matches!(d.status.as_str(), "starting" | "live" | "stop_failed") {
             if info.error.is_empty() {
                 d.status = "off".into();
             } else {
@@ -600,13 +635,13 @@ pub async fn on_egress_update(app: &Arc<AppState>, info: &proto::EgressInfo) -> 
         save(app, room, &d)?;
         if d.connected && before != d.status {
             if d.status == "live" {
-                tokio::spawn(crate::platforms::went_live(app.clone(), room.to_string(), d.platform.clone()));
-            } else if matches!(before.as_str(), "starting" | "live") && matches!(d.status.as_str(), "off" | "failed") {
+                crate::platforms::went_live(app.clone(), room.to_string(), d.platform.clone()).await;
+            } else if matches!(before.as_str(), "starting" | "live" | "stop_failed") && matches!(d.status.as_str(), "off" | "failed") {
                 tokio::spawn(crate::platforms::finish(app.clone(), room.to_string(), d.platform.clone()));
             }
         }
     }
-    if over && is_current {
+    if over {
         app.store.del_doc(room, "broadcast", "egress")?;
     }
     tell_crew(app, room)

@@ -94,6 +94,17 @@
     {% endif %}
 
     <h3 style="margin-top:var(--s-4)">Rows</h3>
+    <form method="get">
+      <input type="hidden" name="import" value="{{ selected.import.id }}"><input type="hidden" name="page" value="{{ page.number }}">
+      <label>Find active registrations by email or ID <input name="q" value="{{ query }}" maxlength="254"></label>
+      <button class="btn btn-sm">Search</button>
+      <p class="help">The registration menus show up to 25 matches. Narrow your search to find another person.</p>
+    </form>
+    <nav aria-label="Attendance rows">
+      {% if page.has_previous %}<a href="?import={{ selected.import.id }}&amp;q={{ query|urlencode }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+      Page {{ page.number }} of {{ page.paginator.num_pages }}
+      {% if page.has_next %}<a href="?import={{ selected.import.id }}&amp;q={{ query|urlencode }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+    </nav>
     {% if selected.rows %}
     <div class="table-wrap"><table class="table">
       <thead><tr><th scope="col">Participant</th><th scope="col">Joined</th><th scope="col">Duration</th><th scope="col">Match</th><th scope="col">Registration</th><th scope="col">Review</th></tr></thead>

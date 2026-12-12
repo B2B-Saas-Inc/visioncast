@@ -178,6 +178,32 @@ def test_sweep_sends_sponsors_to_the_live_room_only_when_they_change(settings):
     assert len(sent) == 2, "unchanged sponsors aren't sent again"
 
 
+def test_sponsor_push_uses_one_account_snapshot(settings, monkeypatch):
+    from tests.test_hosting_live_room_sync import HOST, _session
+    from webinars.hosting import room_status, service
+    from webinars.models import HostedSession
+
+    settings.WEBHOOK_HOST_ALLOWLIST = [HOST]
+    occ, session = _session()
+    read = service.session_for
+    reads = []
+
+    def once(occurrence):
+        reads.append(occurrence.pk)
+        assert len(reads) == 1
+        return read(occurrence)
+
+    monkeypatch.setattr(service, "session_for", once)
+
+    def relink(method, url, body, headers, **kwargs):
+        HostedSession.objects.filter(pk=session.pk).update(external_id="replacement")
+        return 200, b'{}', None, False
+
+    room_status.push_sponsors(session, transport=relink)
+    session.refresh_from_db()
+    assert reads == [occ.pk] and not session.sponsors_synced_hash
+
+
 def test_a_live_server_without_sponsors_keeps_its_status_sync(settings):
     from tests.test_hosting_live_room_sync import HOST, Live, _session
     from webinars.hosting import room_status

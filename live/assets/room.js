@@ -2025,7 +2025,7 @@
     instagram: "Press Go live in Instagram once the preview shows there."
   };
   var CONNECTED_TIP = "Through the connected account: its event is made, published and ended there for you.";
-  var STATE_LABELS = { off: "Off", starting: "Connecting", live: "Sending", failed: "Failed" };
+  var STATE_LABELS = { off: "Off", starting: "Connecting", live: "Sending", failed: "Failed", stop_failed: "Stop not confirmed" };
 
   function renderBroadcast() {
     var rows = S.broadcast || [];
@@ -2036,7 +2036,7 @@
     var list = $("broadcast-list");
     list.textContent = "";
     rows.forEach(function (d) {
-      var going = d.status === "live" || d.status === "starting";
+      var going = d.status === "live" || d.status === "starting" || d.status === "stop_failed";
       var label = !live && d.armed && S.state.phase !== "ended" ? "Goes out when live" : STATE_LABELS[d.status] || d.status;
       var button = S.state.phase === "ended" ? null : live
         ? mini(going ? "Stop" : "Start", function () { quietly({ type: "broadcast_toggle", platform: d.platform, on: !going }); }, going ? "danger" : "primary")

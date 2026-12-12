@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::broadcast;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
@@ -656,7 +656,7 @@ impl AppState {
                 // A session nobody ended and nobody is in: after a few hours it ends itself, so it
                 // stops showing as live and its recording and broadcasts stop with it.
                 let limit = app.config.auto_end_hours.saturating_mul(3600);
-                let abandoned = |s: &StudioState| s.phase == "live" && s.stage.is_empty() && ticking.tx.receiver_count() == 0;
+                let abandoned = |s: &StudioState| s.phase == "live" && s.stage.is_empty() && !ticking.people.lock().unwrap_or_else(|e| e.into_inner()).values().any(|p| p.connections > 0);
                 abandoned_for = if limit > 0 && abandoned(&state) { abandoned_for + 1 } else { 0 };
                 if limit > 0 && abandoned_for >= limit {
                     abandoned_for = 0;
@@ -710,12 +710,11 @@ impl Hub {
 
     /// Changes the shared state, saves it and tells everyone.
     fn change(&self, app: &AppState, apply: impl FnOnce(&mut StudioState)) -> ApiResult<StudioState> {
-        let next = {
-            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            apply(&mut guard);
-            guard.clone()
-        };
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next = guard.clone();
+        apply(&mut next);
         app.store.save_studio_state(&self.room, &serde_json::to_string(&next).unwrap_or_default())?;
+        *guard = next.clone();
         let value = state_json(app, &next);
         self.send(Audience::Viewers, "state", for_viewers(value.clone()));
         self.send(Audience::Crew, "state", value);
@@ -1256,14 +1255,13 @@ pub async fn events(State(app): State<Arc<AppState>>, Path(ticket): Path<String>
     }
     let presence = Presence { hub: hub.clone(), identity: me.identity.clone(), counted };
     let first = snapshot(&app, &hub, &me)?;
-    let start = (rx, presence, Some(first), app, hub, me, ticket);
-    let stream = futures_util::stream::unfold(start, |(mut rx, presence, mut first, app, hub, me, ticket)| async move {
+    let recheck = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_secs(RECHECK_SECONDS), Duration::from_secs(RECHECK_SECONDS));
+    let start = (rx, presence, Some(first), app, hub, me, ticket, recheck);
+    let stream = futures_util::stream::unfold(start, |(mut rx, presence, mut first, app, hub, me, ticket, mut recheck)| async move {
         if let Some(snap) = first.take() {
             let event = Event::default().event("snapshot").data(snap.to_string());
-            return Some((Ok(event), (rx, presence, first, app, hub, me, ticket)));
+            return Some((Ok(event), (rx, presence, first, app, hub, me, ticket, recheck)));
         }
-        let mut recheck = tokio::time::interval(Duration::from_secs(RECHECK_SECONDS));
-        recheck.tick().await;
         loop {
             tokio::select! {
                 got = rx.recv() => match got {
@@ -1273,7 +1271,7 @@ pub async fn events(State(app): State<Arc<AppState>>, Path(ticket): Path<String>
                         }
                         if audience_matches(&env.audience, &me) {
                             let event = Event::default().event(env.event).data(env.data);
-                            return Some((Ok(event), (rx, presence, first, app, hub, me, ticket)));
+                            return Some((Ok(event), (rx, presence, first, app, hub, me, ticket, recheck)));
                         }
                     }
                     // This person fell behind: send everything again.
@@ -1284,7 +1282,7 @@ pub async fn events(State(app): State<Arc<AppState>>, Path(ticket): Path<String>
                         }
                         let Ok(snap) = snapshot(&app, &hub, &me) else { return None };
                         let event = Event::default().event("snapshot").data(snap.to_string());
-                        return Some((Ok(event), (rx, presence, first, app, hub, me, ticket)));
+                        return Some((Ok(event), (rx, presence, first, app, hub, me, ticket, recheck)));
                     }
                     Err(broadcast::error::RecvError::Closed) => return None,
                 },
@@ -1595,7 +1593,8 @@ async fn apply(app: &Arc<AppState>, hub: &Arc<Hub>, me: &Me, action: Action) -> 
         }
         Action::BroadcastToggle { platform, on } => {
             require(runs)?;
-            crate::broadcast::toggle(app, room, &platform, on, state.phase == "live").await?;
+            let _show = hub.show_lock.lock().await;
+            crate::broadcast::toggle(app, room, &platform, on, hub.state().phase == "live").await?;
         }
         Action::ListRecordings => {
             require(runs)?;
@@ -2365,6 +2364,7 @@ async fn apply(app: &Arc<AppState>, hub: &Arc<Hub>, me: &Me, action: Action) -> 
         // ---- each speaker's own recording
         Action::LocalRecordingDone { id } => {
             require(me.role.is_crew())?;
+            let _one_at_a_time = hub.local_lock.lock().await;
             let mut rec = app.store.get_doc(room, "local", &id)?.and_then(|j| doc::<LocalRecording>(&j)).ok_or(NOT_FOUND)?;
             if rec.identity != me.identity {
                 return Err(FORBIDDEN);
@@ -2377,6 +2377,10 @@ async fn apply(app: &Arc<AppState>, hub: &Arc<Hub>, me: &Me, action: Action) -> 
         // ---- an encoder sending RTMP in
         Action::IngressCreate { name } => {
             require(runs)?;
+            let _show = hub.show_lock.lock().await;
+            if hub.state().phase == "ended" || app.store.room(room)?.is_none() {
+                return Err(ApiError(StatusCode::CONFLICT, "session_ended"));
+            }
             let url = app.config.ingress_url.clone().ok_or(ApiError(StatusCode::CONFLICT, "ingress_not_configured"))?;
             let name = text(&name, 80);
             if name.is_empty() {
@@ -2393,11 +2397,9 @@ async fn apply(app: &Arc<AppState>, hub: &Arc<Hub>, me: &Me, action: Action) -> 
         }
         Action::IngressDelete { id } => {
             require(runs)?;
+            let _show = hub.show_lock.lock().await;
             let input: Value = app.store.get_doc(room, "ingress", &id)?.and_then(|j| doc(&j)).ok_or(NOT_FOUND)?;
-            if let Err(err) = app.backend.delete_ingress(&id).await {
-                tracing::warn!(error = %err.0, "could not delete an RTMP input");
-            }
-            app.store.del_doc(room, "ingress", &id)?;
+            delete_input(app, room, &id).await?;
             if let Some(identity) = input["identity"].as_str() {
                 hub.change(app, |s| s.stage.retain(|m| m.identity != identity))?;
             }
@@ -2627,7 +2629,8 @@ async fn end_session(app: &Arc<AppState>, hub: &Arc<Hub>, room: &str) -> ApiResu
     if let Err(err) = app::stop_recording(app, room).await {
         tracing::warn!(error = err.1, "recording did not stop");
     }
-    crate::broadcast::stop(app, room).await;
+    crate::broadcast::stop(app, room).await?;
+    delete_inputs(app, room).await?;
     let state = hub.state();
     if state.breakout_kind != "hub" {
         close_breakouts(app, hub, room, &state).await;
@@ -2644,7 +2647,6 @@ async fn end_session(app: &Arc<AppState>, hub: &Arc<Hub>, room: &str) -> ApiResu
         }
     })?;
     crate::captions::sync(app, room).await;
-    delete_inputs(app, room).await;
     if let Err(err) = app.backend.close_room(room).await {
         tracing::warn!(error = %err.0, "could not close the stage room");
     }
@@ -2652,15 +2654,20 @@ async fn end_session(app: &Arc<AppState>, hub: &Arc<Hub>, room: &str) -> ApiResu
 }
 
 /// A session's RTMP inputs end with it, so their stream keys stop working.
-pub async fn delete_inputs(app: &AppState, room: &str) {
-    let Ok(inputs) = app.store.docs(room, "ingress", 50) else { return };
-    for input in inputs.iter().filter_map(|j| doc::<Value>(j)) {
-        let Some(id) = input["id"].as_str() else { continue };
-        if let Err(err) = app.backend.delete_ingress(id).await {
-            tracing::warn!(error = %err.0, "could not delete an RTMP input");
-        }
-        let _ = app.store.del_doc(room, "ingress", id);
+pub async fn delete_inputs(app: &AppState, room: &str) -> ApiResult<()> {
+    for (id, _) in app.store.doc_rows(room, "ingress", i64::MAX)? {
+        delete_input(app, room, &id).await?;
     }
+    Ok(())
+}
+
+async fn delete_input(app: &AppState, room: &str, id: &str) -> ApiResult<()> {
+    app.backend.delete_ingress(id).await.map_err(|err| {
+        tracing::warn!(error = %err.0, "could not delete an RTMP input");
+        ApiError(StatusCode::BAD_GATEWAY, "input_revocation_failed")
+    })?;
+    app.store.del_doc(room, "ingress", id)?;
+    Ok(())
 }
 
 /// A deleted session: everyone still connected is told, and its hub is let go.
@@ -3502,9 +3509,16 @@ pub async fn local_chunk(State(app): State<Arc<AppState>>, Path((ticket, id, seq
     }
     let dir = std::path::Path::new(&app.config.upload_dir).join(&me.room.id);
     tokio::fs::create_dir_all(&dir).await.map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "storage_unavailable"))?;
-    let mut file = tokio::fs::OpenOptions::new().create(true).append(true).open(dir.join(format!("{id}.local"))).await.map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "storage_unavailable"))?;
+    let storage = |_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "storage_unavailable");
+    let committed = rec.size - bytes.len() as u64;
+    let mut file = tokio::fs::OpenOptions::new().create(true).write(true).truncate(false).open(dir.join(format!("{id}.local"))).await.map_err(storage)?;
+    if file.metadata().await.map_err(storage)?.len() < committed {
+        return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, "storage_unavailable"));
+    }
+    file.set_len(committed).await.map_err(storage)?;
+    file.seek(std::io::SeekFrom::Start(committed)).await.map_err(storage)?;
     file.write_all(&bytes).await.map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "storage_unavailable"))?;
-    file.flush().await.map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "storage_unavailable"))?;
+    file.sync_data().await.map_err(storage)?;
     rec.next = seq + 1;
     app.store.put_doc(&me.room.id, "local", &id, &serde_json::to_string(&rec).unwrap_or_default())?;
     Ok(Json(json!({ "next": rec.next })))

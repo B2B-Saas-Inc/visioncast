@@ -52,20 +52,26 @@ DELETED_NOTE = "The room was deleted on the live server. Create a new room to ho
 
 
 def _session(occ):
-    session = service.session_for(occ)
-    adapter = service.adapter_for(session) if session is not None else None
+    session, adapter, secrets = service._crew_session(occ)
     if adapter is None or session.provider != "livekit" or not hasattr(adapter, "fetch_room"):
         raise ValidationError({"action": ["This session isn't in a live room."]})
-    return service._crew_session(occ)
+    return session, adapter, secrets
 
 
-def apply(session_pk, occ_pk, phase, *, user=None, api_key=None, now=None):
+def _binding(session):
+    return {"account_id": session.account_id, "external_id": session.external_id,
+            "last_synced_at": session.last_synced_at, "state": session.state}
+
+
+def apply(session_pk, occ_pk, phase, *, expected=None, user=None, api_key=None, now=None):
     """Store what the live server said and change the session's status if the rules say so.
     Returns ``{"phase", "status", "changed"}``; ``changed`` is ``"completed"``, ``"scheduled"`` or ``""``."""
     now = now or timezone.now()
     with transaction.atomic():
         occ = Occurrence.objects.select_for_update().get(pk=occ_pk)
         session = HostedSession.objects.select_for_update(of=("self",)).get(pk=session_pk)
+        if expected and any(getattr(session, key) != value for key, value in expected.items()):
+            return {"phase": session.room_phase, "status": occ.status, "changed": ""}
         previous = session.room_phase
         changed = ""
         if phase == ENDED and occ.status == Occurrence.Status.SCHEDULED and now >= occ.starts_at:
@@ -99,9 +105,9 @@ def sync(occ, *, user=None, api_key=None, transport=None):
     if outcome.kind != "succeeded":
         raise ValidationError({"action": [f"Your live server didn't answer ({outcome.error})."]})
     if outcome.data.get("deleted"):
-        unlinked = unlink_deleted(session.pk, user=user, api_key=api_key)
+        unlinked = unlink_deleted(session.pk, expected=_binding(session), user=user, api_key=api_key)
         return {"phase": "", "status": occ.status, "changed": "unlinked" if unlinked else ""}
-    return apply(session.pk, occ.pk, outcome.data["phase"], user=user, api_key=api_key)
+    return apply(session.pk, occ.pk, outcome.data["phase"], expected={**_binding(session), "room_phase_at": session.room_phase_at}, user=user, api_key=api_key)
 
 
 def push_sponsors(session, *, transport=None):
@@ -109,30 +115,26 @@ def push_sponsors(session, *, transport=None):
     last send. Returns True when it sent them. Raises ``ValidationError`` when the server refused."""
     from webinars.sponsors import live_room_hash, live_room_payload
 
-    session = HostedSession.objects.select_related("occurrence__event", "account").get(pk=session.pk)
-    if session.state not in (HostedSession.State.LINKED, HostedSession.State.OUT_OF_DATE) or not session.external_id:
-        return False
+    session, adapter, secrets = _session(session.occurrence)
     payload = live_room_payload(session.occurrence.event)
     digest = live_room_hash(payload)
     if digest == session.sponsors_synced_hash:
         return False
-    _s, adapter, secrets = _session(session.occurrence)
     outcome = adapter.live_api(session.account.config or {}, secrets, "sponsors", "PUT",
                                f"/rooms/{session.external_id}/sponsors", {"sponsors": payload},
                                transport=transport or base.default_transport)
     if outcome.kind != "succeeded":
         raise ValidationError({"action": [f"Your live server didn't take the sponsors ({outcome.error})."]})
-    HostedSession.objects.filter(pk=session.pk).update(sponsors_synced_hash=digest)
-    return True
+    return bool(HostedSession.objects.filter(pk=session.pk, **_binding(session)).update(sponsors_synced_hash=digest))
 
 
-def unlink_deleted(session_pk, *, deleted_at=None, user=None, api_key=None, now=None):
+def unlink_deleted(session_pk, *, expected=None, deleted_at=None, user=None, api_key=None, now=None):
     """The live server deleted the session's room: unlink it. Nothing on the live server is touched,
     and the occurrence keeps its status. ``deleted_at`` is when the live server deleted it: a session
     linked after that has a new room. Returns True if it unlinked."""
     now = now or timezone.now()
     with transaction.atomic():
-        session = HostedSession.objects.select_for_update().filter(pk=session_pk, state__in=UNLINKABLE).exclude(external_id="").first()
+        session = HostedSession.objects.select_for_update().filter(pk=session_pk, state__in=UNLINKABLE, **(expected or {})).exclude(external_id="").first()
         if session is None:
             return False
         if deleted_at is not None and session.last_synced_at is not None and session.last_synced_at > deleted_at:
@@ -169,7 +171,7 @@ def sweep_deleted(transport=None, now=None):
             if not deleted:
                 continue
             for pk, external_id in HostedSession.objects.filter(account=account, state__in=UNLINKABLE, external_id__in=list(deleted)).values_list("pk", "external_id"):
-                unlinked += unlink_deleted(pk, deleted_at=deleted[external_id], now=now)
+                unlinked += unlink_deleted(pk, expected={"external_id": external_id, "account_id": account.pk}, deleted_at=deleted[external_id], now=now)
         except Exception as exc:  # One live server's trouble never stops the others.
             logger.warning("Deleted live rooms could not be checked: %s", type(exc).__name__)
     return unlinked
@@ -194,7 +196,7 @@ def reopen(occ, *, user=None, api_key=None, transport=None):
             raise ValidationError({"action": ["The session is on the air, so there's nothing to reopen."]})
         raise ValidationError({"action": [f"Your live server didn't answer ({outcome.error})."]})
     audit("hosting.room_reopened", user=user, api_key=api_key, obj=session)
-    return apply(session.pk, occ.pk, outcome.data["phase"], user=user, api_key=api_key)
+    return apply(session.pk, occ.pk, outcome.data["phase"], expected=_binding(session), user=user, api_key=api_key)
 
 
 def sweep(limit=5, transport=None):

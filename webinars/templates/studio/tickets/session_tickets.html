@@ -70,11 +70,11 @@
       <ul class="stack-sm">
       {% for o in orders %}
         <li>
-          <strong>{{ o.display }}</strong> · {{ o.status }}{% if o.lastError %} <span class="small muted">({{ o.lastError }})</span>{% endif %}
-          {% if can_price and o.status == "needs_reconciliation" %}
+          <strong>{{ o.display }}</strong> · Order <code>{{ o.id }}</code> · {{ o.status }}{% if o.lastError %} <span class="small muted">({{ o.lastError }})</span>{% endif %}
+          {% if can_price and o.status == "needs_reconciliation" and not o.paidAt %}
           <form method="post" action="{% url 'studio:session-tickets' occ.pk %}" data-confirm="Only if Stripe shows this checkout was NOT paid. Release the seat?">{% csrf_token %}<input type="hidden" name="op" value="release"><input type="hidden" name="order" value="{{ o.id }}"><button class="btn btn-sm" type="submit">Not paid: release seat</button></form>
           {% endif %}
-          {% if can_price and o.status == "refund_required" or can_price and o.status == "fulfilled" %}
+          {% if can_price and o.status == "refund_required" or can_price and o.status == "fulfilled" or can_price and o.status == "needs_reconciliation" %}
           <form method="post" action="{% url 'studio:session-tickets' occ.pk %}" data-confirm="Record that you refunded this payment in Stripe? This cancels the registration.">{% csrf_token %}<input type="hidden" name="op" value="refunded"><input type="hidden" name="order" value="{{ o.id }}"><button class="btn btn-sm" type="submit">Refunded in Stripe</button></form>
           {% endif %}
         </li>

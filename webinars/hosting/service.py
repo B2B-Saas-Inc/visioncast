@@ -352,7 +352,9 @@ def execute(occ, account, action, *, external_id="", user=None, api_key=None, tr
         session.account = account
         session.provider = account.provider
         session.state = HostedSession.State.IN_FLIGHT
-        session.save(update_fields=["account", "provider", "state", "updated_at"])
+        if action in ("create", "attach"):
+            session.sponsors_synced_hash = ""
+        session.save(update_fields=["account", "provider", "state", "sponsors_synced_hash", "updated_at"])
         # ``audit``'s first positional parameter is named ``action``: the provider action
         # goes in metadata as ``operation_action``.
         audit("hosting.operation_started", user=user, api_key=api_key, obj=session, operation_action=action,
@@ -1227,7 +1229,7 @@ def publish_live_recording(occ, egress_id, *, user=None, transport=None):
                                                       transport=transport or base.default_transport))
     watch = outcome.data["watchUrl"]
     audit("hosting.recording_published", user=user, obj=session, recording=egress_id)
-    publish_recording(occ, watch, user=user)
+    publish_recording(occ, watch, user=user, source=f"{session.account_id}:{session.external_id}:{egress_id}")
     return watch
 
 
@@ -1239,15 +1241,17 @@ def unpublish_live_recording(occ, egress_id, *, user=None, transport=None):
     session, adapter, secrets = _crew_session(occ)
     if not hasattr(adapter, "unpublish_recording"):
         raise ValidationError({"action": ["This provider can't publish recordings."]})
-    watch = next((r["watchUrl"] for r in fetch_recording_files(occ, transport=transport)["recordings"] if r["egressId"] == egress_id), "")
+    source = f"{session.account_id}:{session.external_id}:{egress_id}"
+    # Adopt a pre-migration publication while the provider can still identify its URL.
+    if not occ.recording_source and occ.recording_url:
+        files = fetch_recording_files(occ, transport=transport)
+        watch = next((r["watchUrl"] for r in files["recordings"] if r["egressId"] == egress_id), "")
+        if watch:
+            Occurrence.objects.filter(pk=occ.pk, recording_source="", recording_url=watch).update(recording_source=source)
     _crew_outcome(adapter.unpublish_recording(session.account.config or {}, secrets, session.external_id, egress_id,
                                               transport=transport or base.default_transport))
     audit("hosting.recording_unpublished", user=user, obj=session, recording=egress_id)
-    occ.refresh_from_db(fields=["recording_url", "recording_published_at"])
-    if watch and occ.recording_url == watch:
-        unpublish_recording(occ, user=user)
-        return True
-    return False
+    return unpublish_recording(occ, user=user, source=source)
 
 
 def live_settings_link(account, *, user, room="", transport=None):

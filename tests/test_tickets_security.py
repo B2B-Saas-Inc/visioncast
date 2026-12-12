@@ -296,10 +296,16 @@ def test_paid_mismatch_is_refund_required(client, paid, account, stripe):
     assert not Registration.objects.exists()
 
 
-def test_release_refused_when_paid_seen_and_refund_recordable(occurrence, account, stripe):
+def test_release_refused_when_paid_seen_and_refund_recordable(occurrence, account, stripe, admin_client):
     from webinars import payments
 
     order = _order(occurrence, status="needs_reconciliation", paid_at=timezone.now(), account=account)
+    from django.urls import reverse
+
+    page = admin_client.get(reverse("studio:session-tickets", args=[occurrence.pk]))
+    assert page.status_code == 200
+    assert str(order.pk) in page.content.decode() and b'Refunded in Stripe' in page.content
+    assert b'Not paid: release seat' not in page.content
     with pytest.raises(ValidationError):
         payments.release_unpaid(order)
     assert payments.mark_refunded(order).status == "refunded"

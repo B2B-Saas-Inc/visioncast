@@ -241,6 +241,25 @@ def test_zoom_pull_page_cap_marks_incomplete(db, monkeypatch):
     imp = pipeline.pull_from_provider(occ, transport=fake)
     assert len(fake.calls) == 3 and imp.complete is False and imp.row_count == 2
     assert "cut short" in imp.last_error
+    pipeline.apply_import(imp)
+    with pytest.raises(ValidationError, match="incomplete"):
+        pipeline.mark_no_shows(imp)
+
+
+def test_reschedule_invalidates_import(db):
+    occ = _ended_occurrence("old-report")
+    reg = _reg(occ, "present@example.com")
+    imp = pipeline.create_file_import(occ, pipeline.normalise_rows(_rows("present@example.com", "other@example.com")))
+    occ.admission_generation += 1
+    occ.save(update_fields=["admission_generation"])
+    with pytest.raises(ValidationError, match="rescheduled"):
+        pipeline.apply_import(imp)
+    with pytest.raises(ValidationError, match="rescheduled"):
+        pipeline.resolve_row(imp, imp.rows.get(match="unmatched"), registration=reg)
+    with pytest.raises(ValidationError, match="rescheduled"):
+        pipeline.mark_no_shows(imp)
+    reg.refresh_from_db()
+    assert reg.attendance == "unknown"
 
 
 def test_zoom_pull_failure_is_retryable_and_never_unknown(db):
@@ -573,6 +592,19 @@ def test_studio_roles(client):
     client.logout()
     assert client.get(_studio_url(occ)).status_code in (302, 403)
     assert not AttendanceImport.objects.exists()
+
+
+def test_review_pages_and_registration_search_are_bounded(client):
+    occ = _ended_occurrence("paged")
+    for i in range(26):
+        _reg(occ, f"candidate{i}@example.com")
+    imp = pipeline.create_file_import(occ, pipeline.normalise_rows(_rows(*(f"row{i}@example.com" for i in range(51)))))
+    client.force_login(_user("reviewer", superuser=True))
+    first = client.get(_studio_url(occ), {"import": imp.pk}).context["selected"]
+    assert len(first["rows"]) == 50 and len(first["registrations"]) == 25
+    last = client.get(_studio_url(occ), {"import": imp.pk, "page": 2, "q": "candidate25@"}).context["selected"]
+    assert len(last["rows"]) == len(last["registrations"]) == 1
+    assert last["rows"][0]["row"]["id"] not in {r["row"]["id"] for r in first["rows"]}
 
 
 def test_studio_upload_review_apply_with_tokens(client):

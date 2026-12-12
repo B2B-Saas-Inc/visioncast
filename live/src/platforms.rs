@@ -533,6 +533,7 @@ pub async fn prepare(app: &Arc<AppState>, room: &str, platform: &str) -> Result<
     // One already made and not yet used (the platform was turned off and on before going out) is made again:
     // YouTube and LinkedIn events don't come back once they've ended.
     if let Some(old) = run(app, room, platform) {
+        app.store.del_doc(room, "platform-run", platform).map_err(|_| "storage unavailable")?;
         end_run(app, room, platform, old, false).await;
     }
     let token = access_token(app, platform).await?;
@@ -756,14 +757,18 @@ async fn publish_x(app: &AppState, room: &str, token: &str) -> Result<(String, S
 }
 
 /// The platform stopped being sent to: end its event, so it doesn't sit there live and silent.
-pub async fn finish(app: Arc<AppState>, room: String, platform: String) {
-    if let Some(r) = run(&app, &room, &platform) {
-        end_run(&app, &room, &platform, r, true).await;
+pub fn finish(app: Arc<AppState>, room: String, platform: String) -> impl std::future::Future<Output = ()> {
+    // Capture and detach this exact run before the caller releases the room's show lock.
+    let old = run(&app, &room, &platform);
+    let _ = app.store.del_doc(&room, "platform-run", &platform);
+    async move {
+        if let Some(r) = old {
+            end_run(&app, &room, &platform, r, true).await;
+        }
     }
 }
 
-async fn end_run(app: &AppState, room: &str, platform: &str, r: Run, wait: bool) {
-    let _ = app.store.del_doc(room, "platform-run", platform);
+async fn end_run(app: &AppState, _room: &str, platform: &str, r: Run, wait: bool) {
     let Ok(token) = access_token(app, platform).await else { return };
     let result = match platform {
         // Auto-stop usually got there first; this makes sure.

@@ -46,6 +46,7 @@ pub struct AppState {
     pub store: Store,
     pub backend: Arc<dyn Backend>,
     pub webhooks: WebhookReceiver,
+    delivery_locks: [tokio::sync::Mutex<()>; 32],
     /// One recording start per room at a time, without one slow room holding up the others.
     recording_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub login_slots: Arc<tokio::sync::Semaphore>,
@@ -58,7 +59,7 @@ pub struct AppState {
 impl AppState {
     pub fn new(config: Config, store: Store, backend: Arc<dyn Backend>) -> Arc<Self> {
         let webhooks = WebhookReceiver::new(TokenVerifier::with_api_key(&config.livekit_api_key, &config.livekit_api_secret));
-        Arc::new(Self { config, store, backend, webhooks, recording_locks: Default::default(), login_slots: Arc::new(tokio::sync::Semaphore::new(4)), account_lock: tokio::sync::Mutex::new(()), hubs: Default::default(), http: reqwest::Client::new(), login_failures: Default::default() })
+        Arc::new(Self { config, store, backend, webhooks, delivery_locks: Default::default(), recording_locks: Default::default(), login_slots: Arc::new(tokio::sync::Semaphore::new(4)), account_lock: tokio::sync::Mutex::new(()), hubs: Default::default(), http: reqwest::Client::new(), login_failures: Default::default() })
     }
 }
 
@@ -354,6 +355,7 @@ async fn delete_room(
     if recordings > 0 && choice.is_empty() {
         return Err(ApiError(StatusCode::CONFLICT, "recordings_choice_needed"));
     }
+    studio::delete_inputs(&state, &room).await?;
     let files = if choice == "delete" {
         crate::media::delete_room_files(&state, &room).await.map_err(|err| {
             tracing::warn!(error = %err, "could not delete a session's recordings");
@@ -362,7 +364,6 @@ async fn delete_room(
     } else {
         0
     };
-    studio::delete_inputs(&state, &room).await;
     if !state.store.delete_room(&room, now())? {
         return Err(ApiError(StatusCode::NOT_FOUND, "not_found"));
     }
@@ -661,11 +662,18 @@ async fn livekit_webhook(State(state): State<Arc<AppState>>, headers: HeaderMap,
         tracing::warn!(error = %err, "rejected a webhook");
         ApiError(StatusCode::UNAUTHORIZED, "invalid_signature")
     })?;
+    // Duplicate deliveries share a lock; an error or process exit leaves the event retryable.
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    event.id.hash(&mut hasher);
+    let _delivery = state.delivery_locks[hasher.finish() as usize % state.delivery_locks.len()].lock().await;
+    if !event.id.is_empty() && state.store.delivered(&event.id)? {
+        return Ok(StatusCode::OK);
+    }
     // A broadcast isn't a recording: it has no file and its own status per destination.
     if let Some(info) = event.egress_info.as_ref().filter(|i| event.event.starts_with("egress_") && broadcast::is_broadcast(&state, i)) {
-        if event.id.is_empty() || state.store.first_delivery(&event.id, now())? {
-            broadcast::on_egress_update(&state, info).await?;
-        }
+        broadcast::on_egress_update(&state, info).await?;
+        if !event.id.is_empty() { state.store.first_delivery(&event.id, now())?; }
         return Ok(StatusCode::OK);
     }
     apply_event(&state.store, &event, now())?;
@@ -722,6 +730,7 @@ async fn livekit_webhook(State(state): State<Arc<AppState>>, headers: HeaderMap,
             }
         }
     }
+    if !event.id.is_empty() { state.store.first_delivery(&event.id, now())?; }
     Ok(StatusCode::OK)
 }
 
@@ -747,9 +756,6 @@ fn is_caption_stream(info: &proto::EgressInfo) -> bool {
 
 /// Applies one verified event. Events for rooms VisionCast didn't schedule are ignored.
 pub fn apply_event(store: &Store, event: &proto::WebhookEvent, received_at: i64) -> rusqlite::Result<()> {
-    if !event.id.is_empty() && !store.first_delivery(&event.id, received_at)? {
-        return Ok(());
-    }
     let at = if event.created_at > 0 { event.created_at } else { received_at };
     let room_name = event
         .room

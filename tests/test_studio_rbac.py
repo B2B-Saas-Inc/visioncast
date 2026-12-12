@@ -50,6 +50,19 @@ def test_anonymous_settings_page_redirected(client):
     assert resp["Location"].startswith("/studio/login/")
 
 
+@pytest.mark.parametrize("method", ["HEAD", "OPTIONS", "GET"])
+def test_post_only_dispatch_never_calls_handler(method, rf, django_user_model):
+    from webinars.studio.access import studio_view
+
+    @studio_view(methods=("POST",))
+    def handler(request):
+        pytest.fail("unexpected dispatch")
+
+    request = rf.generic(method, "/")
+    request.user = make_user(django_user_model, "writer", superuser=True)
+    assert handler(request).status_code == 405
+
+
 def test_login_page_public(client):
     assert client.get("/studio/login/").status_code == 200
 

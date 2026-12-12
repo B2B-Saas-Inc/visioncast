@@ -76,6 +76,20 @@ def _session(starts_in=timedelta(hours=-1)):
     return occ, session
 
 
+def test_stale_room_response_cannot_complete_replacement():
+    occ, session = _session()
+    live = Live()
+    live.phase = "ended"
+
+    def relink(method, url, body, headers, **kwargs):
+        HostedSession.objects.filter(pk=session.pk).update(external_id="replacement")
+        return live(method, url, body, headers, **kwargs)
+
+    assert not room_status.sync(occ, transport=relink)["changed"]
+    occ.refresh_from_db()
+    assert occ.status == Occurrence.Status.SCHEDULED
+
+
 # ---- status sync rules
 
 
@@ -231,6 +245,7 @@ def test_publish_makes_it_the_sessions_recording_the_usual_way_and_unpublish_tak
     assert OutboxMessage.objects.filter(event_type="recording.published").count() == 1
     assert AuditLog.objects.filter(action="recording.published").exists()
     assert b"Unpublish" in page.content
+    live.published.clear()  # Provider completed a prior unpublish but its response was lost.
     page = admin_client.post(_url(occ), {"op": "recording_unpublish", "recording": "EG_abc"})
     assert page.status_code == 200, page.content
     occ.refresh_from_db()

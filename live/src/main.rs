@@ -42,7 +42,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let cutoff = chrono::Utc::now().timestamp() - retention * DAY_SECONDS;
             if let Ok(rooms) = purger.store.rooms() {
                 for room in rooms.iter().filter(|r| r.ends_at < cutoff) {
-                    visioncast_live::studio::delete_inputs(&purger, &room.id).await;
+                    let _ = visioncast_live::studio::delete_inputs(&purger, &room.id).await;
                 }
             }
             match purger.store.purge(cutoff) {

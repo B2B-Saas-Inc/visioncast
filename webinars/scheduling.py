@@ -271,14 +271,15 @@ def _hosting_hook(name, occ):
         logging.getLogger("webinars.hosting").warning("hosting hook %s failed: %s", name, type(exc).__name__)
 
 
-def publish_recording(occurrence, recording_url, user=None):
+def publish_recording(occurrence, recording_url, user=None, *, source=""):
     """Publish a recording URL (https only) and notify registrants."""
     validate_public_https_url(recording_url)
     with transaction.atomic():
         occ = Occurrence.objects.select_for_update().get(pk=occurrence.pk)
+        occ.recording_source = source
         occ.recording_url = recording_url
         occ.recording_published_at = timezone.now()
-        occ.save(update_fields=["recording_url", "recording_published_at", "updated_at"])
+        occ.save(update_fields=["recording_source", "recording_url", "recording_published_at", "updated_at"])
         notified = 0
         for registration in _registered(occ):
             registration.occurrence = occ
@@ -288,18 +289,22 @@ def publish_recording(occurrence, recording_url, user=None):
     _sync(occurrence, occ, ["recording_url", "recording_published_at", "updated_at"])
 
 
-def unpublish_recording(occurrence, user=None):
+def unpublish_recording(occurrence, user=None, *, source=None):
     """Take the session's recording link down: it leaves the public API and pages. Emails already
     sent can't be recalled, and nothing new is sent."""
     with transaction.atomic():
         occ = Occurrence.objects.select_for_update().get(pk=occurrence.pk)
+        if source is not None and occ.recording_source != source:
+            return False
+        occ.recording_source = ""
         had = bool(occ.recording_url or occ.recording_published_at)
         occ.recording_url = ""
         occ.recording_published_at = None
-        occ.save(update_fields=["recording_url", "recording_published_at", "updated_at"])
+        occ.save(update_fields=["recording_source", "recording_url", "recording_published_at", "updated_at"])
         if had:
             audit("recording.unpublished", user=_actor(user), obj=occ)
-    _sync(occurrence, occ, ["recording_url", "recording_published_at", "updated_at"])
+    _sync(occurrence, occ, ["recording_source", "recording_url", "recording_published_at", "updated_at"])
+    return had
 
 
 # Kinds a person or API may record. ``checked_in`` is written only by the waiting room.

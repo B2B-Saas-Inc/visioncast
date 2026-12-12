@@ -293,6 +293,10 @@ impl Store {
         Ok(out)
     }
 
+    pub fn delivered(&self, id: &str) -> rusqlite::Result<bool> {
+        self.db().query_row("SELECT EXISTS(SELECT 1 FROM webhook_events WHERE id=?1)", [id], |r| r.get(0))
+    }
+
     pub fn first_delivery(&self, event_id: &str, now: i64) -> rusqlite::Result<bool> {
         Ok(self
             .db()
@@ -706,7 +710,7 @@ impl Store {
         // The activity log is for looking back over, not forever, and failed sign-ins can't fill the disk.
         db.execute("DELETE FROM audit_log WHERE seq NOT IN (SELECT seq FROM audit_log ORDER BY seq DESC LIMIT 20000)", [])?;
         db.execute("DELETE FROM deleted_rooms WHERE deleted_at < ?1", [cutoff])?;
-        db.execute("DELETE FROM rooms WHERE ends_at < ?1", [cutoff])
+        db.execute("DELETE FROM rooms WHERE ends_at < ?1 AND NOT EXISTS (SELECT 1 FROM studio_docs d WHERE d.room=rooms.id AND (d.kind='ingress' OR (d.kind='broadcast' AND d.id='egress')))", [cutoff])
     }
 }
 

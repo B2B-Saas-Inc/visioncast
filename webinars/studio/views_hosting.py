@@ -10,6 +10,7 @@
   request: one person's crew link, for sending to them.
 """
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect
 
 from webinars.audit import audit
@@ -445,13 +446,18 @@ def session_attendance(request, pk):
     ctx = {"occ": occ, "event": occ.event, "errors": errors, "pull": pull,
            "imports": [pipeline.serialize_import(i) for i in imports], "selected": None}
     if selected is not None:
-        registrations = [
-            {"id": str(reg.pk), "label": _mask_email(reg.person.email)}
-            for reg in Registration.objects.filter(occurrence_id=occ.pk, status=Registration.Status.REGISTERED)
-            .select_related("person").order_by("created_at")[:2000]
-        ]
+        query = request.GET.get("q", "").strip()[:254]
+        candidates = Registration.objects.filter(occurrence=occ, status=Registration.Status.REGISTERED)
+        if _is_uuid(query):
+            candidates = candidates.filter(pk=query)
+        elif query:
+            candidates = candidates.filter(person__email__icontains=query)
+        registrations = [{"id": str(reg.pk), "label": _mask_email(reg.person.email)}
+                         for reg in candidates.select_related("person").order_by("pk")[:25]]
+        page = Paginator(selected.rows.order_by("created_at", "pk"), 50).get_page(request.GET.get("page"))
+        ctx.update(page=page, query=query)
         rows = []
-        for row in selected.rows.all()[:pipeline.MAX_ROWS]:
+        for row in page:
             rows.append({"row": pipeline.serialize_row(row), "reviewable": row.match in pipeline.REVIEWABLE,
                          "token": _attendance_token(request, occ, selected, f"resolve:{row.pk}")})
         ctx["selected"] = {

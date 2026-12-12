@@ -382,7 +382,7 @@ def create_file_import(occ, rows, *, user=None, api_key=None):
     now = timezone.now()
     with transaction.atomic():
         imp = AttendanceImport.objects.create(
-            occurrence=occ, source=AttendanceImport.Source.FILE, state=AttendanceImport.State.PENDING,
+            occurrence=occ, admission_generation=occ.admission_generation, source=AttendanceImport.Source.FILE, state=AttendanceImport.State.PENDING,
             created_by_user=_actor(user), created_by_api_key=api_key, created_at=now,
         )
         counts = _store_rows(imp, occ, rows, now)
@@ -476,7 +476,7 @@ def pull_from_provider(occ, *, user=None, api_key=None, transport=None):
             actor_user=_actor(user), actor_api_key=api_key, created_at=now,
         )
         imp = AttendanceImport.objects.create(
-            occurrence=occ, source=locked.provider, state=AttendanceImport.State.IN_FLIGHT, operation=op,
+            occurrence=occ, admission_generation=occ.admission_generation, source=locked.provider, state=AttendanceImport.State.IN_FLIGHT, operation=op,
             created_by_user=_actor(user), created_by_api_key=api_key, created_at=now,
         )
         audit("attendance_import.pull_started", user=user, api_key=api_key, obj=imp, provider=locked.provider,
@@ -573,7 +573,13 @@ def import_state(imp):
     return f"{imp.state}:{imp.updated_at.isoformat()}:{imp.applied_count}:{imp.ignored_count}:{imp.no_shows_marked_at}"
 
 
+def _generation_problems(imp):
+    return [] if imp.admission_generation == imp.occurrence.admission_generation else ["The session was rescheduled. Create a new import."]
+
+
 def _check_expected(imp, expected_state):
+    if problems := _generation_problems(imp):
+        raise ValidationError({"state": problems})
     if expected_state is not None and import_state(imp) != expected_state:
         raise ValidationError({"state": ["The import changed since the preview; preview again."]})
 
@@ -593,7 +599,7 @@ def apply_preview(imp):
             already += 1
         else:
             to_apply += 1
-    problems = []
+    problems = _generation_problems(imp)
     if imp.state not in (AttendanceImport.State.NEEDS_REVIEW, AttendanceImport.State.APPLIED):
         problems.append(f"This import cannot be applied (state {imp.state}).")
     if imp.occurrence.status == Occurrence.Status.CANCELLED:
@@ -644,7 +650,7 @@ def resolve_row(imp, row, *, registration=None, ignore=False, user=None, api_key
     recorded at once, via ``record_attendance``) or ignore it."""
     now = timezone.now()
     with transaction.atomic():
-        imp = AttendanceImport.objects.select_for_update().get(pk=imp.pk)
+        imp = AttendanceImport.objects.select_for_update().select_related("occurrence").get(pk=imp.pk)
         row = AttendanceImportRow.objects.select_for_update().filter(pk=row.pk, attendance_import_id=imp.pk).first()
         if row is None:
             raise ValidationError({"rowId": ["Unknown row."]})
@@ -698,7 +704,9 @@ def no_show_preview(imp, now=None):
     remaining = _remaining(occ)
     checked = CheckIn.objects.filter(occurrence=occ, admission_generation=occ.admission_generation,
                                      registration__in=remaining).count()
-    problems = []
+    problems = _generation_problems(imp)
+    if not imp.complete:
+        problems.append("An incomplete report cannot establish no-shows.")
     if imp.state != AttendanceImport.State.APPLIED:
         problems.append("Apply the import before marking no-shows.")
     if imp.no_shows_marked_at is not None:

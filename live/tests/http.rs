@@ -26,6 +26,7 @@ struct Fake {
     calls: Mutex<Vec<String>>,
     fail: Mutex<bool>,
     fail_cast: Mutex<bool>,
+    fail_stop: Mutex<bool>,
     fail_video: Mutex<bool>,
     slow_stop: Mutex<bool>,
     mics: Mutex<Vec<(String, String)>>,
@@ -47,10 +48,12 @@ impl Backend for Fake {
         Ok("EG_CAST".into())
     }
     async fn update_broadcast(&self, egress_id: &str, add: Vec<String>, remove: Vec<String>) -> Result<(), BackendError> {
+        if !remove.is_empty() && *self.fail_stop.lock().unwrap() { return Err(BackendError("timeout".into())); }
         self.calls.lock().unwrap().push(format!("update:{egress_id}:add={}:remove={}", add.join(","), remove.join(",")));
         Ok(())
     }
     async fn stop_egress(&self, egress_id: &str) -> Result<(), BackendError> {
+        if *self.fail_stop.lock().unwrap() { return Err(BackendError("timeout".into())); }
         let slow = *self.slow_stop.lock().unwrap();
         if slow {
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -71,7 +74,7 @@ impl Backend for Fake {
     }
     async fn delete_ingress(&self, id: &str) -> Result<(), BackendError> {
         self.calls.lock().unwrap().push(format!("unplug:{id}"));
-        Ok(())
+        if *self.fail.lock().unwrap() { Err(BackendError("unavailable".into())) } else { Ok(()) }
     }
     async fn create_video_ingress(&self, room: &str, identity: &str, _name: &str, url: &str) -> Result<String, BackendError> {
         self.calls.lock().unwrap().push(format!("video:{room}:{identity}:{url}"));
@@ -155,7 +158,8 @@ fn ctx_private_bucket() -> Ctx {
 
 fn ctx_with(config: Config) -> Ctx {
     let fake = Arc::new(Fake::default());
-    let state = AppState::new(config, Store::open(":memory:").unwrap(), fake.clone());
+    let store = Store::open(&config.db_path).unwrap();
+    let state = AppState::new(config, store, fake.clone());
     visioncast_live::admin::seed_first_admin(&state).unwrap();
     Ctx { app: router(state), fake }
 }
@@ -825,6 +829,25 @@ async fn going_live_sends_to_everything_marked_to_go_out_in_one_broadcast() {
 }
 
 #[tokio::test]
+async fn stop_failure_remains_visible_and_retryable() {
+    let c = ctx(false);
+    let crew = c.crew().await;
+    c.enter(&crew.host, "Maya", CLIENT).await;
+    c.destinations(json!([dest("youtube", true), dest("meta", true)])).await;
+    c.act(&crew.host, CLIENT, json!({"type":"go_live"})).await;
+    let stop = |p: &str| json!({"type":"broadcast_toggle","platform":p,"on":false});
+    for platform in ["meta", "youtube"] {
+        *c.fake.fail_stop.lock().unwrap() = true;
+        assert_eq!(c.act(&crew.host, CLIENT, stop(platform)).await.0, StatusCode::BAD_GATEWAY);
+        let snap = c.snapshot(&crew.host, CLIENT).await;
+        assert_eq!(snap["broadcast"].as_array().unwrap().iter().find(|d| d["platform"] == platform).unwrap()["status"], "stop_failed");
+        *c.fake.fail_stop.lock().unwrap() = false;
+        assert_eq!(c.act(&crew.host, CLIENT, stop(platform)).await.0, StatusCode::OK);
+    }
+    assert!(c.fake.calls.lock().unwrap().contains(&"stop:EG_CAST".to_string()));
+}
+
+#[tokio::test]
 async fn a_platform_that_refuses_never_stops_the_session_going_live() {
     let c = ctx(false);
     let crew = c.crew().await;
@@ -899,7 +922,12 @@ async fn the_recorders_reports_set_each_platforms_status_and_stay_out_of_recordi
     c.act(&crew.host, CLIENT, json!({"type":"go_live"})).await;
     let event = json!({"id":"e-cast-1","event":"egress_updated","createdAt":1000,"egressInfo":{"egressId":"EG_CAST","roomName":ROOM,"status":"EGRESS_ACTIVE",
         "streamResults":[{"url":"rtmps://8.8.8.8/live/{aaa...aaa}","status":"ACTIVE"},{"url":"rtmps://8.8.8.8/live/{bbb...bbb}","status":"FAILED","error":"refused"}]}});
-    assert_eq!(c.webhook(event).await, StatusCode::OK);
+    assert_eq!(c.webhook(event.clone()).await, StatusCode::OK);
+    let mut old = event;
+    old["id"] = json!("old-delivery");
+    old["egressInfo"]["egressId"] = json!("previous-egress");
+    old["egressInfo"]["streamResults"][0]["status"] = json!("FINISHED");
+    assert_eq!(c.webhook(old).await, StatusCode::OK);
     let snap = c.snapshot(&crew.host, CLIENT).await;
     let status = |p: &str| snap["broadcast"].as_array().unwrap().iter().find(|d| d["platform"] == p).unwrap()["status"].as_str().unwrap().to_string();
     assert_eq!((status("youtube").as_str(), status("meta").as_str()), ("live", "failed"));
@@ -1341,6 +1369,22 @@ async fn webhooks_build_attendance_for_the_audience_only() {
 }
 
 #[tokio::test]
+async fn webhook_retries_after_the_attendance_write_fails() {
+    let mut cfg = config(false);
+    cfg.db_path = format!("{}/db", cfg.upload_dir);
+    let db_path = cfg.db_path.clone();
+    let c = ctx_with(cfg);
+    c.room(1).await;
+    let db = rusqlite::Connection::open(db_path).unwrap();
+    db.execute_batch("CREATE TRIGGER fail BEFORE INSERT ON attendance BEGIN SELECT RAISE(ABORT, 'full'); END").unwrap();
+    let event = participant_event("retry", "participant_joined", "p1", "PA", 1000, 1000);
+    assert_eq!(c.webhook(event.clone()).await, StatusCode::INTERNAL_SERVER_ERROR);
+    db.execute_batch("DROP TRIGGER fail").unwrap();
+    assert_eq!(c.webhook(event).await, StatusCode::OK);
+    assert_eq!(c.v1("GET", &format!("/v1/rooms/{ROOM}/attendance"), None).await.1["rows"][0]["externalId"], "p1");
+}
+
+#[tokio::test]
 async fn the_room_finishing_closes_open_visits_and_other_rooms_are_ignored() {
     let c = ctx(false);
     c.room(1).await;
@@ -1645,7 +1689,9 @@ async fn a_scheduled_recording_must_be_a_video_and_only_before_going_live() {
 
 #[tokio::test]
 async fn crew_recording_chunks_arrive_in_order_and_stay_with_their_owner() {
-    let c = ctx(true);
+    let cfg = config(true);
+    let file = std::path::Path::new(&cfg.upload_dir).join(ROOM).join("abc123def4567890.local");
+    let c = ctx_with(cfg);
     let host = live_with_host(&c).await;
     let other = c.member("host", "Rae").await;
     c.enter(&other, "Rae", CLIENT).await;
@@ -1676,6 +1722,10 @@ async fn crew_recording_chunks_arrive_in_order_and_stay_with_their_owner() {
     assert_eq!(put(chunk(&host, 1)).await, StatusCode::CONFLICT, "not out of order");
     assert_eq!(put(chunk(&host, 0)).await, StatusCode::OK);
     assert_eq!(put(chunk(&host, 0)).await, StatusCode::OK, "sent twice counts once");
+    // Simulate bytes written before an interrupted metadata commit.
+    std::fs::write(&file, [vec![1u8; 32], vec![9u8; 48]].concat()).unwrap();
+    assert_eq!(put(chunk(&host, 1)).await, StatusCode::OK);
+    assert_eq!(std::fs::read(file).unwrap(), vec![1u8; 64]);
     assert_eq!(put(chunk(&other, 1)).await, StatusCode::FORBIDDEN, "not someone else's file");
     assert_eq!(c.call("GET", &format!("{a}/local/abc123def4567890"), None, None).await.0, StatusCode::FORBIDDEN);
     assert_eq!(c.act(&other, CLIENT, json!({"type":"local_recording_done","id":"abc123def4567890"})).await.0, StatusCode::FORBIDDEN);
@@ -1769,6 +1819,20 @@ async fn holding_graphics_fill_the_stage_before_and_after_and_reach_every_room()
     assert_eq!(c.v1("POST", "/v1/brand/holding/after/remove", None).await.0, StatusCode::OK);
     assert_eq!(c.fetch("/brand/holding/after").await.0, StatusCode::NOT_FOUND);
     assert!(c.snapshot(&attendee, "x").await["state"]["brand"]["holdingAfter"].is_null());
+}
+
+#[tokio::test]
+async fn input_deletion_keeps_ownership_until_confirmed() {
+    let c = ctx_with(Config { ingress_url: Some("rtmp://example.test/input".into()), ..config(false) });
+    let host = live_with_host(&c).await;
+    let (status, input) = c.act(&host, CLIENT, json!({"type":"ingress_create","name":"Cam"})).await;
+    assert_eq!(status, StatusCode::OK);
+    let id = input["id"].as_str().unwrap();
+    let delete = json!({"type":"ingress_delete","id":id});
+    *c.fake.fail.lock().unwrap() = true;
+    assert_eq!(c.act(&host, CLIENT, delete.clone()).await.0, StatusCode::BAD_GATEWAY);
+    *c.fake.fail.lock().unwrap() = false;
+    assert_eq!(c.act(&host, CLIENT, delete).await.0, StatusCode::OK);
 }
 
 #[tokio::test]
