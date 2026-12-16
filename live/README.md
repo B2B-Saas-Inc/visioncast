@@ -54,6 +54,8 @@ Everyone uses the same page. What they can do is decided by the service and enfo
 | Files | Upload, share | Upload, share | Download shared | Download shared |
 | Recording | Yes | Yes | No | Sees that it's on |
 
+In Q&A, hosts and producers can choose **On stage** to show a question for 10 seconds, or **Remove from screen** to dismiss it sooner. The question stays in Q&A. Showing another question starts a fresh 10 seconds.
+
 **How the audience is kept out.** There are two LiveKit rooms. The stage (the session's ID) is what the audience watches and the recorder records. The green room (`<id>--bs`) is for the crew, and only the crew ever gets a credential for it. So:
 
 * An attendee gets no stage credential at all until someone goes live. Before that they see a countdown, and can chat and ask questions.

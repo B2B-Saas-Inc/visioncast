@@ -184,6 +184,21 @@ pub struct StageMember {
 pub struct LowerThird {
     pub title: String,
     pub subtitle: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<StagedQuestion>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedQuestion {
+    pub id: String,
+    pub expires_at_ms: i64,
+}
+
+impl StudioState {
+    fn staged_question(&self) -> Option<&StagedQuestion> {
+        self.lower_third.as_ref()?.question.as_ref()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -710,11 +725,10 @@ impl Hub {
 
     /// Changes the shared state, saves it and tells everyone.
     fn change(&self, app: &AppState, apply: impl FnOnce(&mut StudioState)) -> ApiResult<StudioState> {
-        let next = {
-            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            apply(&mut guard);
-            guard.clone()
-        };
+        // Keep updates ordered through persistence and broadcast, including timer/host races.
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        apply(&mut guard);
+        let next = guard.clone();
         app.store.save_studio_state(&self.room, &serde_json::to_string(&next).unwrap_or_default())?;
         let value = state_json(app, &next);
         self.send(Audience::Viewers, "state", for_viewers(value.clone()));
@@ -774,6 +788,13 @@ impl Hub {
     }
 
     fn flush(&self, app: &AppState) -> ApiResult<()> {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let expired = |s: &StudioState| s.staged_question().is_some_and(|q| q.expires_at_ms <= now_ms);
+        if expired(&self.state.lock().unwrap_or_else(|e| e.into_inner())) {
+            self.change(app, |s| {
+                if expired(s) { s.lower_third = None; }
+            })?;
+        }
         let dirty = std::mem::take(&mut *self.dirty.lock().unwrap_or_else(|e| e.into_inner()));
         for id in dirty.polls {
             if let Some(mut poll) = app.store.get_doc(&self.room, "poll", &id)?.and_then(|j| doc::<Poll>(&j)) {
@@ -1356,7 +1377,7 @@ pub enum Action {
     QaVote { id: String },
     QaModerate { id: String, action: String },
     QaAnswer { id: String, text: String },
-    QaOverlay { id: String },
+    QaOverlay { id: String, #[serde(default)] hide: bool },
     PollSave {
         id: Option<String>,
         question: String,
@@ -1658,7 +1679,7 @@ async fn apply(app: &Arc<AppState>, hub: &Arc<Hub>, me: &Me, action: Action) -> 
         }
         Action::SetLowerThird { title, subtitle } => {
             require(runs)?;
-            let value = title.map(|t| LowerThird { title: text(&t, MAX_OVERLAY_TEXT), subtitle: text(&subtitle.unwrap_or_default(), MAX_OVERLAY_TEXT) });
+            let value = title.map(|t| LowerThird { title: text(&t, MAX_OVERLAY_TEXT), subtitle: text(&subtitle.unwrap_or_default(), MAX_OVERLAY_TEXT), question: None });
             hub.change(app, |s| s.lower_third = value.filter(|l| !l.title.is_empty()))?;
         }
         Action::SetTicker { text: value } => {
@@ -1929,10 +1950,17 @@ async fn apply(app: &Arc<AppState>, hub: &Arc<Hub>, me: &Me, action: Action) -> 
             app.store.put_doc(room, "qa", &id, &serde_json::to_string(&q).unwrap_or_default())?;
             hub.send_question(&q);
         }
-        Action::QaOverlay { id } => {
+        Action::QaOverlay { id, hide } => {
             require(runs)?;
+            if hide {
+                hub.change(app, |s| {
+                    if s.staged_question().is_some_and(|q| q.id == id) { s.lower_third = None; }
+                })?;
+                return Ok(json!({}));
+            }
             let q = app.store.get_doc(room, "qa", &id)?.and_then(|j| doc::<Question>(&j)).ok_or(NOT_FOUND)?;
-            let third = LowerThird { title: text(&q.text, MAX_OVERLAY_TEXT), subtitle: q.name };
+            let question = Some(StagedQuestion { id, expires_at_ms: chrono::Utc::now().timestamp_millis() + 10_000 });
+            let third = LowerThird { title: text(&q.text, MAX_OVERLAY_TEXT), subtitle: q.name, question };
             hub.change(app, |s| s.lower_third = Some(third))?;
         }
 
@@ -2130,7 +2158,7 @@ async fn apply(app: &Arc<AppState>, hub: &Arc<Hub>, me: &Me, action: Action) -> 
             if m.channel != "event" || !m.approved {
                 return Err(INVALID);
             }
-            let third = LowerThird { title: text(&m.text, MAX_OVERLAY_TEXT), subtitle: m.name };
+            let third = LowerThird { title: text(&m.text, MAX_OVERLAY_TEXT), subtitle: m.name, question: None };
             hub.change(app, |s| s.lower_third = Some(third))?;
         }
 
