@@ -1451,8 +1451,17 @@
 
   function renderQa() {
     var list = $("questions");
-    // An answer being written stays where it is, until it's sent or put aside.
-    if (list.querySelector("form")) { return; }
+    var staged = S.state.lowerThird && S.state.lowerThird.question;
+    function updateStageButton(button, id) {
+      var onScreen = !!staged && staged.id === id;
+      button.textContent = onScreen ? "Remove from screen" : "On stage";
+      button.onclick = function () { quietly({ type: "qa_overlay", id: id, hide: onScreen }); };
+    }
+    // Keep an answer draft in place, but reflect stage changes from the clock or another host.
+    if (list.querySelector("form")) {
+      list.querySelectorAll(".qa-stage").forEach(function (button) { updateStageButton(button, button.closest("li").dataset.id); });
+      return;
+    }
     list.textContent = "";
     var rows = Object.keys(S.qa).map(function (id) { return S.qa[id]; });
     var order = { pending: 0, approved: 1, hidden: 2, rejected: 3 };
@@ -1493,7 +1502,9 @@
         if (q.status === "pending") { acts.appendChild(mod("Reject", "reject")); }
         if (q.status === "approved") {
           acts.appendChild(mod(q.answered ? "Not answered" : "Mark answered", "answered"));
-          acts.appendChild(mini("On stage", function () { quietly({ type: "qa_overlay", id: q.id }); }));
+          var stageButton = h("button", { class: "mini qa-stage", type: "button" });
+          updateStageButton(stageButton, q.id);
+          acts.appendChild(stageButton);
           acts.appendChild(q.private ? mod("Show to everyone", "public") : mod("Make private", "private"));
           acts.appendChild(mod("Hide", "hide"));
         }

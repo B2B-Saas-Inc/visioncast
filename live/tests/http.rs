@@ -562,6 +562,35 @@ async fn an_invited_attendee_chooses_then_waits_in_the_green_room_until_brought_
 }
 
 #[tokio::test]
+async fn staged_question_can_be_removed_replaced_and_expires_for_everyone() {
+    let c = ctx(false);
+    let host = c.crew().await.host;
+    let attendee = c.attendee_path("p1").await;
+    c.enter(&host, "Maya", CLIENT).await;
+    c.enter(&attendee, "Ada", "x").await;
+    let (_, a) = c.act(&attendee, "x", json!({"type":"qa_ask","text":"First?","anonymous":true})).await;
+    let (_, b) = c.act(&host, CLIENT, json!({"type":"qa_ask","text":"Next?","anonymous":true})).await;
+    let show = |q: &Value| json!({"type":"qa_overlay","id":q["id"]});
+    let hide = |q: &Value| json!({"type":"qa_overlay","id":q["id"],"hide":true});
+    assert_eq!(c.act(&host, CLIENT, show(&a)).await.0, StatusCode::OK);
+    assert_eq!(c.act(&attendee, "x", hide(&a)).await.0, StatusCode::FORBIDDEN);
+    c.act(&host, CLIENT, hide(&a)).await;
+    let snap = c.snapshot(&attendee, "x").await;
+    assert_eq!(snap["state"]["lowerThird"], Value::Null);
+    assert_eq!(snap["qa"].as_array().unwrap().len(), 2);
+    c.act(&host, CLIENT, show(&a)).await;
+    let start = chrono::Utc::now().timestamp_millis();
+    c.act(&host, CLIENT, show(&b)).await;
+    c.act(&host, CLIENT, hide(&a)).await;
+    let third = c.snapshot(&attendee, "x").await["state"]["lowerThird"].clone();
+    assert_eq!(third["title"], "Next?");
+    let due = third["question"]["expiresAtMs"].as_i64().unwrap();
+    assert!((start + 10_000..=chrono::Utc::now().timestamp_millis() + 10_000).contains(&due));
+    tokio::time::sleep(std::time::Duration::from_secs(12)).await;
+    assert_eq!(c.snapshot(&attendee, "x").await["state"]["lowerThird"], Value::Null);
+}
+
+#[tokio::test]
 async fn questions_vote_once_and_polls_count_one_vote_per_person() {
     let c = ctx(false);
     let crew = c.crew().await;
